@@ -185,8 +185,8 @@ scale-down](fig2-dual-clock-scaledown-en.png)
 
 *Figure 2: Illustration of the two-clock validation for routine
 scale-down using the default parameters. Although the 20-minute
-comfort-zone requirement has been met by 12:25, the system waits until
-the 12:30 scale-down cooldown expires before triggering scale-down.*
+comfort-zone requirement has been met by 12\:25, the system waits until
+the 12\:30 scale-down cooldown expires before triggering scale-down.*
 
 ## 03 Global GPU Planning: Protecting Minimum Allocations, Distributing Spare Capacity, and Preempting Resources in a Shared Pool
 
