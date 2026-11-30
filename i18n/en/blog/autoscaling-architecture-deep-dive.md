@@ -1,6 +1,6 @@
 ---
-title: 'How Can a Shared GPU Pool Scale on Demand Across Multiple Models? A Deep Dive into ModelSphere''s Autoscaling Architecture'
-summary: 'In production inference scenarios with fluctuating traffic and multiple models sharing a GPU pool, autoscaling must improve cluster utilization while maintaining the user experience and service-level objectives (SLOs). Starting with the business value and design challenges of LLM autoscaling, this article breaks down ModelSphere''s two-layer scaling architecture: centralized policy decisions and decentralized, safe execution.'
+title: "How Can a Shared GPU Pool Scale on Demand Across Multiple Models? A Deep Dive into ModelSphere's Autoscaling Architecture"
+summary: "In production inference scenarios with fluctuating traffic and multiple models sharing a GPU pool, autoscaling must improve cluster utilization while maintaining the user experience and service-level objectives (SLOs). Starting with the business value and design challenges of LLM autoscaling, this article breaks down ModelSphere's two-layer scaling architecture: centralized policy decisions and decentralized, safe execution."
 cover:
   src: cover.en.png
   alt: "How Can a Shared GPU Pool Scale on Demand Across Multiple Models? A Deep Dive into ModelSphere's Autoscaling Architecture"
@@ -88,12 +88,12 @@ underlying Pods. ModelSphere defines these stages as four observable
 replica states, making the inputs and outputs at each layer clear and
 traceable:
 
-| Replica State | Meaning | Role in the System |
-| --- | --- | --- |
-| **`idealReplicas`** | Ideal replica demand | The ideal number of replicas calculated by the capacity estimator based on service-level objectives (SLOs), current workload, and local minimum and maximum limits |
-| **`allocatedReplicas`** | Globally approved quota | The target quota determined by the global planner according to the GPU pool's total budget, service priorities, and preemption rules, then published through the `/decisions` endpoint |
-| **`appliedReplicas`** | Target actually applied | The number of replicas written to the workload's `spec.replicas` by the execution-layer controller after local limits and safety guardrails have been checked |
-| **`physicalReplicas`** | Physical runtime state | The number of replicas currently ready to serve traffic in the cluster (`status.currentReplicas`), together with the actual Pod states, including Pods waiting to be scheduled or being drained and terminated |
+| Replica State           | Meaning                 | Role in the System                                                                                                                                                                                             |
+| ----------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`idealReplicas`**     | Ideal replica demand    | The ideal number of replicas calculated by the capacity estimator based on service-level objectives (SLOs), current workload, and local minimum and maximum limits                                             |
+| **`allocatedReplicas`** | Globally approved quota | The target quota determined by the global planner according to the GPU pool's total budget, service priorities, and preemption rules, then published through the `/decisions` endpoint                         |
+| **`appliedReplicas`**   | Target actually applied | The number of replicas written to the workload's `spec.replicas` by the execution-layer controller after local limits and safety guardrails have been checked                                                  |
+| **`physicalReplicas`**  | Physical runtime state  | The number of replicas currently ready to serve traffic in the cluster (`status.currentReplicas`), together with the actual Pod states, including Pods waiting to be scheduled or being drained and terminated |
 
 Around these four states, ModelSphere divides its autoscaling system
 into two layers. The upper layer, **Decision Generator**
@@ -110,10 +110,10 @@ reports the latest runtime state back to the decision layer.
 ![ModelSphere two-layer autoscaling
 architecture](fig1-dual-layer-architecture-en.png)
 
-*Figure 1: ModelSphere's two-layer autoscaling architecture. The
+_Figure 1: ModelSphere's two-layer autoscaling architecture. The
 centralized upstream decision layer handles capacity estimation and
 global GPU allocation, while the distributed downstream execution layer
-safely reconciles workloads under local constraints.*
+safely reconciles workloads under local constraints._
 
 Let's follow the data flow to see how the decision and execution layers
 work.
@@ -126,15 +126,15 @@ To accurately reflect the service quality of LLM inference,
 ModelSphere's Capacity Estimator uses **SLO metrics** as its primary
 basis for evaluating workload conditions. It combines three signals:
 
--   **TTFT (Time to First Token)**: The time between a user submitting a
-    request and seeing the first output token. It reflects input
-    queueing and prefill pressure.
--   **OTPS (Output Tokens Per Second)**: The number of tokens generated
-    per second after output generation begins. It reflects the
-    smoothness of the decoding phase.
--   **Rejection (Request Rejection Rate)**: The proportion of requests
-    rejected due to overload. It indicates whether the service has
-    reached its admission-capacity limit.
+- **TTFT (Time to First Token)**: The time between a user submitting a
+  request and seeing the first output token. It reflects input
+  queueing and prefill pressure.
+- **OTPS (Output Tokens Per Second)**: The number of tokens generated
+  per second after output generation begins. It reflects the
+  smoothness of the decoding phase.
+- **Rejection (Request Rejection Rate)**: The proportion of requests
+  rejected due to overload. It indicates whether the service has
+  reached its admission-capacity limit.
 
 The estimator also checks the number of valid requests and rejection
 samples within the measurement window to filter out noise from one or
@@ -151,42 +151,42 @@ as traffic fluctuates can easily lead to repeated cycles of scaling down
 and then scaling back up. To prevent this, the decision layer sets two
 time-based conditions for routine scaling:
 
--   **Clock 1: Cooldown**
+- **Clock 1: Cooldown**
 
-    The timer starts from the last time the target replica count
-    actually changed. By default, routine scale-ups have a cooldown of
-    **15 minutes**, while routine scale-downs have a cooldown of **30
-    minutes**. If the target value remains unchanged across several
-    consecutive decision cycles, the timer continues accumulating rather
-    than resetting. When the online rejection rate reaches the alert
-    threshold, scale-up can take an **emergency path that bypasses the
-    cooldown**, prioritizing service availability.
+  The timer starts from the last time the target replica count
+  actually changed. By default, routine scale-ups have a cooldown of
+  **15 minutes**, while routine scale-downs have a cooldown of **30
+  minutes**. If the target value remains unchanged across several
+  consecutive decision cycles, the timer continues accumulating rather
+  than resetting. When the online rejection rate reaches the alert
+  threshold, scale-up can take an **emergency path that bypasses the
+  cooldown**, prioritizing service availability.
 
--   **Clock 2: Comfort**
+- **Clock 2: Comfort**
 
-    A service operating just above its SLO thresholds can easily violate
-    them as soon as replicas are removed. Routine scale-down therefore
-    requires sufficient headroom in the metrics. For example, the
-    default conditions require `TTFT` to be below half its upper limit
-    and `OTPS` to be above twice its lower limit. The service must
-    remain in this comfort zone for a cumulative **20 minutes**, and the
-    rejection rate in the current cycle must also be low, before
-    scale-down is allowed.
+  A service operating just above its SLO thresholds can easily violate
+  them as soon as replicas are removed. Routine scale-down therefore
+  requires sufficient headroom in the metrics. For example, the
+  default conditions require `TTFT` to be below half its upper limit
+  and `OTPS` to be above twice its lower limit. The service must
+  remain in this comfort zone for a cumulative **20 minutes**, and the
+  rejection rate in the current cycle must also be low, before
+  scale-down is allowed.
 
-    If the metrics fall back into the range where they still meet the
-    SLOs but have insufficient headroom, the comfort-zone timer is
-    reset. If monitoring data collection is briefly interrupted without
-    any observed SLO violation, the timer pauses and retains its
-    accumulated progress, preventing monitoring fluctuations from being
-    mistaken for a drop in traffic.
+  If the metrics fall back into the range where they still meet the
+  SLOs but have insufficient headroom, the comfort-zone timer is
+  reset. If monitoring data collection is briefly interrupted without
+  any observed SLO violation, the timer pauses and retains its
+  accumulated progress, preventing monitoring fluctuations from being
+  mistaken for a drop in traffic.
 
 ![Combined two-clock validation for routine
 scale-down](fig2-dual-clock-scaledown-en.png)
 
-*Figure 2: Illustration of the two-clock validation for routine
+_Figure 2: Illustration of the two-clock validation for routine
 scale-down using the default parameters. Although the 20-minute
 comfort-zone requirement has been met by 12\:25, the system waits until
-the 12\:30 scale-down cooldown expires before triggering scale-down.*
+the 12\:30 scale-down cooldown expires before triggering scale-down._
 
 ## 03 Global GPU Planning: Protecting Minimum Allocations, Distributing Spare Capacity, and Preempting Resources in a Shared Pool
 
@@ -219,30 +219,30 @@ replica. It then allocates resources according to three rules:
 ![Priority quota transfer in a shared 10-GPU
 pool](fig3-gpu-preemption-en.png)
 
-*Figure 3: When the 10-GPU shared pool is fully occupied, the Global GPU
+_Figure 3: When the 10-GPU shared pool is fully occupied, the Global GPU
 Planner transfers one GPU allocation above the low-priority service's
-guaranteed minimum to the high-priority service.*
+guaranteed minimum to the high-priority service._
 
 In production planning, two boundary conditions for global preemption
 also need to be considered:
 
--   **The minimum replica limit determines how much capacity can be
-    reallocated**: The GPU can be transferred only if Model A's
-    `minReplicas` allows it to scale down to 7. If A's minimum is set to
-    8, B's approved allocation remains at 2 even if B has a higher
-    priority. If the sum of all services' guaranteed minimum allocations
-    exceeds the physical GPU capacity, the planner still preserves those
-    minimum allocations and leaves the underlying scheduler to queue the
-    Pods.
--   **Pool-level totals differ from node-level topology constraints**:
-    The global ledger counts GPUs across the resource pool, but the
-    final placement of Pods is also constrained by node topology. For
-    example, a model may require four GPUs on the same machine, while
-    the four available GPUs in the pool are distributed across two
-    servers. Alternatively, a node may have external resource usage that
-    is not included in the ledger. In either case, the workload must
-    wait until a node that satisfies the topology requirements has
-    sufficient capacity.
+- **The minimum replica limit determines how much capacity can be
+  reallocated**: The GPU can be transferred only if Model A's
+  `minReplicas` allows it to scale down to 7. If A's minimum is set to
+  8, B's approved allocation remains at 2 even if B has a higher
+  priority. If the sum of all services' guaranteed minimum allocations
+  exceeds the physical GPU capacity, the planner still preserves those
+  minimum allocations and leaves the underlying scheduler to queue the
+  Pods.
+- **Pool-level totals differ from node-level topology constraints**:
+  The global ledger counts GPUs across the resource pool, but the
+  final placement of Pods is also constrained by node topology. For
+  example, a model may require four GPUs on the same machine, while
+  the four available GPUs in the pool are distributed across two
+  servers. Alternatively, a node may have external resource usage that
+  is not included in the ledger. In either case, the workload must
+  wait until a node that satisfies the topology requirements has
+  sufficient capacity.
 
 ## 04 Safe Local Execution: Idempotent Targets, Guardrails, and Asynchronous Handoffs
 
@@ -250,11 +250,11 @@ Once the global quotas have been determined, the **LLM Operator**, which
 runs inside the cluster, is responsible for execution. The
 responsibilities of the decision and execution layers are as follows:
 
-| Dimension | Decision Generator (Centralized Decision Layer) | LLM Operator (Local Execution Layer) |
-| --- | --- | --- |
-| **Core action** | Publishes target quotas for each service based on SLOs, business priorities, and the global GPU budget | Periodically reads `replicas.active` through the Custom Provider and reconciles workloads |
-| **Stability mechanisms** | Coordinates the next round of target quotas through Cooldown, Comfort, and global preemption | Enforces local replica limits, per-cycle scale-down step limits, and three safety guardrails |
-| **Observability** | Exposes each service's ideal demand and globally approved quota | Exposes the value actually applied, reasons for deferred changes, and the workload's current ready replica count |
+| Dimension                | Decision Generator (Centralized Decision Layer)                                                        | LLM Operator (Local Execution Layer)                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| **Core action**          | Publishes target quotas for each service based on SLOs, business priorities, and the global GPU budget | Periodically reads `replicas.active` through the Custom Provider and reconciles workloads                        |
+| **Stability mechanisms** | Coordinates the next round of target quotas through Cooldown, Comfort, and global preemption           | Enforces local replica limits, per-cycle scale-down step limits, and three safety guardrails                     |
+| **Observability**        | Exposes each service's ideal demand and globally approved quota                                        | Exposes the value actually applied, reasons for deferred changes, and the workload's current ready replica count |
 
 The two layers exchange **absolute targets**. For example, a command of
 `B = 3` means "set the target replica count to 3," not "add one replica
@@ -309,9 +309,9 @@ balancing change safety with resource reclamation.
 ![LLM Operator safe reconciliation
 flow](fig4-operator-guards-en.png)
 
-*Figure 4: After the local scale-down stabilization window is disabled,
+_Figure 4: After the local scale-down stabilization window is disabled,
 the LLM Operator reconciles workloads using replica-bound checks, step
-limits, and safety guardrails.*
+limits, and safety guardrails._
 
 ### Asynchronous Draining and Transition-Period Stability During Preemption Handoffs
 
@@ -334,11 +334,11 @@ serving traffic.
 ![Asynchronous handoff and transition protection during cross-service
 quota transfer](fig5-async-handoff-en.png)
 
-*Figure 5: During a cross-service quota handoff, the low-priority
+_Figure 5: During a cross-service quota handoff, the low-priority
 service's old instance drains gracefully while the high-priority
 service's new instance waits for scheduling and model loading. The
 decision layer also provides transition-period protection against
-scaling oscillations.*
+scaling oscillations._
 
 During this asynchronous handoff window, cluster monitoring may briefly
 show a gap between the updated target and the ready capacity. To prevent
