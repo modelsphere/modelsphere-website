@@ -4,7 +4,7 @@ title: '昇腾 910B4 部署 GLM-5.3-Flash：ModelSphere 优化 Agent 场景吞�
 summary: '面向智能体多轮工具调用与长上下文推理场景，ModelSphere 在单机 8 张昇腾 910B4 上对 GLM-5.3-Flash W8A8 完成了三项编译优化与实测验证。本文结合 BFCL V4 公开基准，拆解这三项编译优化如何降低算子执行开销，并呈现完整达标门槛与实测边界。'
 kind: internal
 slug: ascend-910b4-glm53-flash-throughput
-publishedAt: '2026-12-04'
+publishedAt: '2026-12-03'
 updatedAt: '2026-12-03T18:35:00+08:00'
 author: '罗平益'
 cover:
