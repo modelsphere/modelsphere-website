@@ -1,5 +1,7 @@
 # 首次部署与自动更新
 
+正式发布链路为 `main → 阿里云个人版 ACR 的 :production 镜像 → 服务器更新器 → https://modelsphere.tech/`。Actions 负责验收并推送镜像，不再自动发布 GitHub Pages。服务器安装、入口配置和 DNS 切换由运维执行；镜像推送成功不代表服务器已经运行该版本。
+
 生产服务器使用 Linux、rootful Docker、Bash、curl（系统 CA）、jq、flock 和 GNU coreutils。更新脚本由 root 运行。容器内的 Nginx 用 UID 101 读取只读挂载的证书。服务器需要能访问阿里云 ACR。官网容器只发布 `127.0.0.1:18443 → 8443/tcp`，运维管理同一台宿主机上的公网 80/443 入口。
 
 1. 安装更新脚本，并用具有镜像拉取权限的账号登录仓库。
@@ -55,11 +57,20 @@ curl --noproxy '*' --resolve 'modelsphere.tech:18443:127.0.0.1' https://modelsph
 
 [下载入口 Nginx 配置](./modelsphere.tech.conf)。
 
-配置入口并验证后，由运维将域名解析指向公网入口。切 DNS 前可在客户端指定入口 IP 测试：
+入口配置完成后，先在客户端指定入口 IP 测试，保留域名以验证 TLS 证书和服务器名称：
 
 ```sh
 curl --resolve 'modelsphere.tech:443:入口公网IP' https://modelsphere.tech/version.json
 curl -sSI --resolve 'modelsphere.tech:443:入口公网IP' -H 'Accept-Language: en-US' https://modelsphere.tech/docs
 ```
 
-版本应等于 `main` 的完整提交 SHA；英文入口应返回 302 至 `/en/docs?ms_auto=en`。验证后再切换域名解析。需要临时固定旧版时，暂停对应 cron 条目，用 `sudo env IMAGE=仓库地址:production-sha-完整main提交号 /usr/local/sbin/modelsphere-website-production-update` 部署。修复后恢复 cron。
+版本应等于 `main` 的完整提交 SHA；英文入口应返回 302 至 `/en/docs?ms_auto=en`。同时检查首页、文档、博客和静态资源，未知路径应返回 HTTP 404。TLS 或版本验证未通过时，先修复目标服务器，再切换域名解析。
+
+## 从 GitHub Pages 切回服务器
+
+1. 确认服务器更新器已安装并启用，已拉取目标 `:production` 镜像；按上文分别验证本机 18443 和目标公网 443 入口。证书应覆盖实际使用的域名，`/version.json` 应返回目标 `main` SHA。
+2. 验证通过后，由运维手动将 `modelsphere.tech` 的入口记录切到目标服务器。核对实际使用的 A、AAAA、CNAME 和 `www` 记录；保留或增加 IPv6、`www` 入口前，先确认目标入口的证书和转发也支持它们。不要只修改 A 记录而让原 AAAA 记录继续把部分访问导向 Pages。
+3. DNS 缓存尚未过期时，部分客户端仍会访问旧 Pages，迁移期间保留旧站。解析更新后，从正常域名访问 `/version.json` 并复验主要页面，确认各入口都进入目标服务器。
+4. 停止 Pages 发布流水线只会停止更新，修改 DNS 只会改变域名流量去向；二者都不会自动取消发布已有 Pages。待 DNS 缓存过期、服务器入口稳定后，如需下线旧 Pages，由运维在仓库 Settings → Pages 手动取消发布。
+
+需要临时固定旧版时，暂停对应 cron 条目，用 `sudo env IMAGE=仓库地址:production-sha-完整main提交号 /usr/local/sbin/modelsphere-website-production-update` 部署。修复后恢复 cron。

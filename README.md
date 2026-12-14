@@ -99,7 +99,7 @@ Catalog 需覆盖现有 [Model Catalog](https://modelsphere.github.io/model-cata
 | --- | --- |
 | PR 或其他分支更新 | 只执行检查 |
 | 更新 `develop`，或手动运行该分支的 Website checks | 将测试镜像推送到阿里云 ACR |
-| 更新 `main`，或手动运行该分支的 Website checks | 部署 GitHub Pages 静态官网，同时发布 `:production` 正式镜像 |
+| 更新 `main`，或手动运行该分支的 Website checks | 发布 `:production` 正式镜像，由服务器拉取更新 |
 
 测试镜像地址为：
 
@@ -146,7 +146,9 @@ docker run -d --name modelsphere-website-test --restart unless-stopped -p 8080:8
 
 生产容器挂载服务器证书，只发布 `127.0.0.1:18443 → 8443`。运维在现有公网入口配置 HTTPS 和 HTTP 跳转，按域名转发给本机 18443。安装、定时更新、续期和回滚见[正式服务器部署](infra/deploy/README.md)。
 
-`main` 固定通过 GitHub Pages 发布静态官网 `https://modelsphere.tech/`，不再读取 `DEPLOY_GITHUB_PAGES` 变量。仓库 Settings → Pages 的 Source 应为 GitHub Actions，自定义域名应为 `modelsphere.tech`，`github-pages` 环境允许 `main` 部署。只有质量检查、单测、预览和正式构建验收通过后才上传及部署同一份已验证产物；PR 和 `develop` 不发布 Pages。Pages 与正式镜像发布分别执行，镜像发布失败不会阻止已通过验收的 Pages 部署。
+正式官网 `https://modelsphere.tech/` 使用 `main → 阿里云个人版 ACR → 服务器更新器` 发布，不再自动发布 GitHub Pages。Actions 中保留的 `Pages site` 检查用于正式域名构建和验收，其名称不表示网站仍由 Pages 托管。镜像发布成功后，还需在服务器核对 `/version.json` 与本次 `main` SHA，才能确认运行版本。
+
+从 Pages 切回服务器时，由运维先验证目标入口的 TLS、版本和路由，再手动调整域名的 A、AAAA 及 `www` 等实际使用的记录。停止 Pages 流水线或切换 DNS 都不会自动取消发布现有 Pages；DNS 缓存期内保留旧站，待入口切换稳定后再决定是否手动取消发布。具体步骤见[正式服务器部署](infra/deploy/README.md#从-github-pages-切回服务器)。
 
 ## 本地运行文档
 

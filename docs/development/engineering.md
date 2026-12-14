@@ -5,13 +5,13 @@
 | 属性 | 内容 |
 | --- | --- |
 | 状态 | 当前开发准则；Docusaurus 统一全站与 Markdown/Git 博客已确认；首页、博客与文档栏目试点已实现，其他业务模块待实施 |
-| 更新日期 | 2026-10-21 |
+| 更新日期 | 2026-12-14 |
 | 配套规范 | [设计基础](../design/foundations.md)、[组件契约](../design/components.md)、[页面契约](../design/page-contracts.md)、[内容与证据](../design/content-policy.md)、[交互规范](../design/interactions.md)、[动效与加载模块](../design/interactions/motion-and-loading.md) |
 | 范围 | 统一站点、Git 内容维护、Catalog 独立数据、静态部署与验证 |
 
 官网采用 Docusaurus + React + TypeScript。门户页面与 Model Catalog 使用自定义 React 组件；博客通过 Markdown/Git 编辑发布；开发者文档从独立 Markdown 仓库同步指定 commit，进入同一站点的 `/docs` 栏目。
 
-门户、博客、文档统一构建为静态文件，从公开仓库通过 GitHub Actions 发布到 GitHub Pages 自定义域名 `https://modelsphere.tech/`。Nginx 镜像用于本地和 CI 验收，Kubernetes 保留为后续迁移选项。Catalog 首期按用户决定由浏览器直接读取公开 Model Catalog，来源地址集中配置，数据更新不要求重新发布网站。首期没有内容后台、数据库、对象存储上传流程或自建发布任务队列。
+门户、博客、文档统一构建为静态文件，通过 GitHub Actions 将 `main` 的正式镜像推送到阿里云个人版 ACR，由服务器更新器拉取后通过 Nginx 提供 `https://modelsphere.tech/`。GitHub Pages 不再自动发布；Nginx 镜像同时用于本地和 CI 验收，Kubernetes 保留为后续迁移选项。Catalog 首期按用户决定由浏览器直接读取公开 Model Catalog，来源地址集中配置，数据更新不要求重新发布网站。首期没有内容后台、数据库、对象存储上传流程或自建发布任务队列。
 
 本文件只保留当前规则。博客实现及内容维护见[博客功能说明](blog-implementation.md)，Catalog 公开数据接入和信息边界见[目录实施清单](catalog-implementation.md)。文档栏目已建立应用、构建脚本、本地 Nginx 验证与 CI 配置；文档范围以[文档栏目实施方案](docs-implementation.md)为准。下列全站目录、命令和部署参数仍包含后续契约，不表示真实内容同步、远程 CI 或生产环境已经完成。
 
@@ -94,7 +94,7 @@ docs/                          工程、设计规范及运行手册
 
 门户使用自定义 React 页面，按当前 Stitch 项目对应的页面契约、双主题 tokens、组件职责、键盘操作和减少动效规范实现。文档与门户共用站点导航和品牌配置，文档正文保留标准阅读布局，不添加营销入场动画。
 
-全站同域部署，`baseUrl` 由 `SITE_BASE_URL` 提供，正式 Pages 自定义域名使用 `/`；`trailingSlash: false`，中文无语言前缀。域名由 `SITE_ORIGIN` 提供，正式值为 `https://modelsphere.tech`，不能包含路径；非根页面不带尾斜杠。站内资源与路由必须遵循构建时的部署前缀，应用内部查询和返回地址保持应用相对路径。Nginx 按实际构建文件布局查找文件，未知路径返回真实 HTTP 404，不配置全站回退到首页。验证 `.html` 或目录索引实际输出，不凭开发服务器推定生产路由行为。
+全站同域部署，`baseUrl` 由 `SITE_BASE_URL` 提供，正式域名使用 `/`；`trailingSlash: false`，中文无语言前缀。域名由 `SITE_ORIGIN` 提供，正式值为 `https://modelsphere.tech`，不能包含路径；非根页面不带尾斜杠。站内资源与路由必须遵循构建时的部署前缀，应用内部查询和返回地址保持应用相对路径。Nginx 按实际构建文件布局查找文件，未知路径返回真实 HTTP 404，不配置全站回退到首页。验证 `.html` 或目录索引实际输出，不凭开发服务器推定生产路由行为。
 
 博客详情 `/blog/{slug}`、文档 `/docs/{docSlug}` 预生成；Catalog 使用固定的 `/models`、`/models/detail`、`/models/recipe` 页面，模型和配方身份放在查询参数中，详见第 5 节。
 
@@ -184,9 +184,9 @@ Docusaurus blog 插件负责文章详情与正文；通过 `blogListComponent` �
 1. 作者在分支修改 Markdown、图片、页面配置，或更新文档源 commit 锁定文件；未完成修改留在分支，不直接改发布分支。
 2. PR 执行内容、代码、链接、构建和浏览器检查，归档预览产物与报告；当前不提供 PR 预览地址。作者可自行核对，不额外要求第二人审批；仍遵循实际分支保护。
 3. 合并后针对实际合并 SHA 再验证，固定文档源 commit、Catalog 基线、依赖和配置，构建正式候选。PR SHA 与合并 SHA 不同时不能复用旧检查结论。
-4. 对正式候选静态产物通过 Nginx 检查页面和资源；Pages 上传同一份已验证的 `build/`，部署时不重新拉内容或重建。预览需要鉴权时保护 HTML、资源和数据，并设置 noindex。
+4. 对正式候选静态产物通过 Nginx 检查页面和资源；正式镜像打包同一份已验证的 `build/`，发布时不重新拉内容或重建网站。预览需要鉴权时保护 HTML、资源和数据，并设置 noindex。
 5. 每环境串行发布；切换前核对候选仍是选定提交且未被更新部署取代，禁止较旧的排队任务覆盖新版本。
-6. 新版本就绪后切换入口，验证公开路由、资源、版本与 404；成功才标记已上线。发布前失败不替换旧站；发布后验收失败通过修复或 revert PR 重新发布，当前未实现自动回滚。
+6. 新版本就绪后切换入口，验证公开路由、资源、版本与 404；成功才标记已上线。候选或正式端口检查失败时，服务器更新器保留或恢复旧容器；切换成功后发现的问题通过修复或 revert PR 重新发布。
 
 不将普通编辑器预览等同于真实网站预览；不将 PR 已合并或 CI 已构建视为生产已经上线。正式候选确认由仓库/部署操作记录，不写入可随意填写的 Markdown 审核字段。
 
@@ -222,13 +222,16 @@ interface SiteReleaseManifest {
 
 | 工作负载 | 首期职责 |
 | --- | --- |
-| GitHub Pages | 提供已验证的 Docusaurus `build/`；自定义域名根路径、HTTPS 与 HTTP 404 |
+| 阿里云个人版 ACR | 保存 `:production` 和 `:production-sha-<完整 main SHA>` 正式镜像 |
+| 正式服务器 Nginx | 提供已验证的 Docusaurus `build/`；容器仅发布本机 18443，由公网入口提供域名、HTTPS 与 HTTP 404 |
 | 验收 Nginx | 非 root，提供同一产物，支持根路径与项目路径 |
 | 后续 Ingress | 迁移 Kubernetes 后配置域名、TLS 与入口 |
 | CI 构建与预览 | 安装锁定依赖、固定内容同步、校验、构建和候选部署；凭据不进入镜像 |
 | Catalog 数据托管 | 独立版本化文件或只读接口；来源、同步方式和维护方实施前核验 |
 
-正式发布地址为 `https://modelsphere.tech/`，公开仓库使用 Pages 的 GitHub Actions 来源；`github-pages` 环境限制为 `main`。发布任务具有 `pages: write`、`id-token: write`，其余任务仅有内容读取权限。上传通过浏览器验收的 release/content 产物，串行部署前检查 main SHA 与 Pages 自定义域名，发布后核对 `version.json`、路由、资源与 HTTP 404。组织验证域名、仓库绑定域名和 DNSPod 解析需配合配置；GitHub 自动签发证书，证书就绪后开启 Enforce HTTPS，Actions 产物无需 CNAME 文件。支持手动运行 main 重试；回滚通过 revert PR 重新发布，涉及部署路径时同步恢复 Pages 与 DNS 配置。Nginx Docker 仍用于验收，Kubernetes 的镜像仓库和命名空间待后续迁移配置；无需 Node.js 生产服务。
+正式发布地址为 `https://modelsphere.tech/`。`main` 通过质量、浏览器与 HTTPS 更新器验收后，将同一份 release/content 产物打包，推送到 `crpi-m351n5ri6g6oankf.cn-beijing.personal.cr.aliyuncs.com/ct-modelsphere/modelsphere-website`。发布任务串行运行并核对候选仍是当前分支提交；服务器更新器拉取 `:production`，验证 TLS 和 `/version.json` 后切换，失败恢复旧容器。CI 保留 `Pages site` 检查名称和正式域名验收，不再上传或部署 Pages，也不需要 Pages 写权限。镜像发布与服务器上线分别确认，以目标入口实际返回的 `main` SHA、路由、资源和 HTTP 404 为准。支持手动运行 main 重试，以及按 `:production-sha-<完整 main SHA>` 临时固定版本；常规修复或回退仍通过 PR 重新发布。服务器安装、证书与更新配置见[正式服务器部署](../../infra/deploy/README.md)，无需 Node.js 生产服务。
+
+从 Pages 迁移时，由运维先验证服务器入口的 TLS 和目标 `/version.json`，再手动调整 A、AAAA、CNAME 及 `www` 等实际使用的 DNS 记录。停止 Pages 流水线或切换 DNS 不会自动取消发布现有 Pages；DNS 缓存期内保留旧站，待服务器入口稳定后，再按需要手动取消发布。服务器和 DNS 操作独立于仓库代码变更。
 
 | 配置 | 规则 |
 | --- | --- |
@@ -283,6 +286,6 @@ interface SiteReleaseManifest {
 
 ## 10 待接入参数
 
-Node/pnpm/框架精确版本及 `SITE_BUILD_TARGET`、`DOCS_SOURCE_MODE`、`SITE_ORIGIN` 校验已落地；当前支持 none/mock/content，repository 模式显式报未实现。GitHub Actions 已包含单测、本地 origin 与正式域名根路径浏览器验收；具体提交的远程结论以对应 Actions 运行记录为准。Header 本地搜索插件已接入，正式域名配置为 `modelsphere.tech`；独立文档内容仓库与 commit、Catalog 自托管地址与维护方、镜像仓库及集群命名空间仍待接入；`CATALOG_PUBLIC_BASE_URL`、`CATALOG_CONTRACT_VERSION` 仍是后续配置契约。这些状态不改变一个网站构建、Git 内容发布和独立 Catalog 数据的决策。
+Node/pnpm/框架精确版本及 `SITE_BUILD_TARGET`、`DOCS_SOURCE_MODE`、`SITE_ORIGIN` 校验已落地；当前支持 none/mock/content，repository 模式显式报未实现。GitHub Actions 已包含单测、本地 origin 与正式域名根路径浏览器验收，以及向阿里云个人版 ACR 发布测试和正式镜像的配置；具体提交的远程结论以对应 Actions 运行记录为准。Header 本地搜索插件已接入，正式域名配置为 `modelsphere.tech`；独立文档内容仓库与 commit、Catalog 自托管地址与维护方、Kubernetes 集群命名空间仍待接入；`CATALOG_PUBLIC_BASE_URL`、`CATALOG_CONTRACT_VERSION` 仍是后续配置契约。服务器运行版本和 DNS 入口需由运维另行核验。这些状态不改变一个网站构建、Git 内容发布和独立 Catalog 数据的决策。
 
 后续《验收与 CI 规范》细化真实检查命令、性能测量环境和生产部署步骤；本次规范修改不代表应用已经实现或部署。

@@ -166,11 +166,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
-      - name: Package the verified release
-        if: matrix.mode == 'release' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v5.0.0
-        with:
-          path: build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -253,51 +248,3 @@ jobs:
         run: |
           docker buildx imagetools inspect "$ACR_REGISTRY/$ACR_REPOSITORY:$IMAGE_TAG"
           docker buildx imagetools inspect "$ACR_REGISTRY/$ACR_REPOSITORY:$REVISION_TAG"
-  deploy-pages:
-    name: Deploy GitHub Pages
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [quality, static-site, pages-site]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    concurrency:
-      # Retire the concurrency group held by the orphaned deployment in run 44281378151.
-      group: github-pages-main-v2
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Ensure candidate is still main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          PAGES_MAIN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          if [ "$PAGES_MAIN_SHA" != "$GITHUB_SHA" ]; then
-            echo "A newer main commit exists; refusing to deploy the older candidate."
-            exit 1
-          fi
-      - uses: actions/configure-pages@v6.0.0
-      - name: Verify Pages custom domain
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_PAGES_DOMAIN: modelsphere.tech
-        run: |
-          PAGES_DOMAIN=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.cname')
-          if [ "$PAGES_DOMAIN" != "$EXPECTED_PAGES_DOMAIN" ]; then
-            echo "Configure the Pages custom domain as $EXPECTED_PAGES_DOMAIN before publishing."
-            exit 1
-          fi
-      - name: Publish verified artifact
-        id: deployment
-        uses: actions/deploy-pages@v5.0.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - name: Verify published version and routes
-        env:
-          PAGES_URL: ${{ steps.deployment.outputs.page_url }}
-        run: node scripts/check-deployment.mjs "$PAGES_URL" "$GITHUB_SHA"
