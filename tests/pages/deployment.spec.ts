@@ -120,8 +120,13 @@ test('catalog filters, recipe tabs, legacy redirects and return links preserve t
   const input = page.getByRole('textbox', { name: '搜索模型与调优' });
   await input.fill('mimo-v2.5');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await page.getByRole('button', { name: '配方', exact: true }).click();
   await expect(page).toHaveURL(
-    (url) => url.pathname === `${prefix}models` && url.search.length > 0,
+    (url) =>
+      url.pathname === `${prefix}models` &&
+      url.searchParams.get('view') === 'recipes' &&
+      url.searchParams.get('q') === model.name &&
+      url.searchParams.get('sort') === 'name-asc',
   );
   const card = page.locator(`[data-recipe-id="${model.name}/${recipe.id}"]`);
   await card

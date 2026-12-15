@@ -8,7 +8,7 @@ const recipe = model.variants.find(
 )!;
 const title = model.displayName!;
 const href = `/recipe?model=${model.name}&id=${recipe.id}`;
-const catalog = `/models?q=${model.name}&layout=table`;
+const catalog = `/models?q=${model.name}&view=recipes&layout=table`;
 const yaml = readFileSync('tests/fixtures/catalog/mimo.yaml', 'utf8');
 
 test.beforeEach(async ({ page }) => {
@@ -77,9 +77,8 @@ test('catalog recipe clicks carry filters while copied short links open independ
     'live',
   );
   const link = page
-    .locator('main')
-    .getByRole('link', { name: recipe.id, exact: true })
-    .first();
+    .getByRole('table')
+    .getByRole('link', { name: recipe.id, exact: true });
   await expect(link).toHaveAttribute('href', href);
   await link.click();
   await expect(page).toHaveURL(href);

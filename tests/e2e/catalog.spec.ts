@@ -1050,11 +1050,8 @@ test('series navigation groups quantized members without mixing up same-ID recip
     }),
   );
   await page.goto('/models?view=models');
-  await expect(page.locator('main')).toHaveAttribute(
-    'data-catalog-status',
-    'live',
-  );
-  const card = page.locator('[data-model-id]');
+  // Every navigation can render the bundled catalog before the fixture loads.
+  const card = page.locator('main[data-catalog-status="live"] [data-model-id]');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('可用配方 8');
   await expect(card).toContainText('适配硬件 4');
@@ -1068,6 +1065,7 @@ test('series navigation groups quantized members without mixing up same-ID recip
     page.locator('[data-recipe-id^="glm-5.3-flash-w8a8/"]'),
   ).toHaveCount(4);
   await page.goBack();
+  await expect(card).toHaveCount(1);
   await expect(card.locator('a[href*="tab=performance"]')).toHaveAttribute(
     'href',
     /model=glm-5.3-flash-w8a8&/,
@@ -1094,10 +1092,6 @@ test('series navigation groups quantized members without mixing up same-ID recip
   await page.getByRole('button', { name: '配方', exact: true }).click();
   await expect(page.locator('[data-recipe-id]')).toHaveCount(8);
   await page.goto('/en/models');
-  await expect(page.locator('main')).toHaveAttribute(
-    'data-catalog-status',
-    'live',
-  );
   await expect(card).toContainText('Hardware types 4');
   await expect(
     card.getByRole('heading', { level: 3, name: 'Best tuning gain' }),
