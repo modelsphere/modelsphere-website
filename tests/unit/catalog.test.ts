@@ -4,13 +4,17 @@ import { readFileSync } from 'node:fs';
 import {
   baseline,
   baselineInfo,
+  detailHref,
+  modelHref,
   parseCatalog,
   recipesOf,
   summarizeModel,
+  tuningMetric,
   stats,
   role,
   isDefault,
   hardwareText,
+  tuningHardwareText,
   loadYaml,
   loadHistory,
   rawUrl,
@@ -51,10 +55,10 @@ describe('public catalog contract and provenance', () => {
     );
     expect(JSON.parse(raw.toString()).commit).toBe(baseline.commit);
     expect(stats(baseline)).toMatchObject({
-      models: 28,
+      models: 27,
       recipes: 72,
       optimizedPairs: 23,
-      optimizedCoverage: 79,
+      optimizedCoverage: 81,
       medianImprovement: 32.4,
       minImprovement: 5.3,
       bestImprovement: 195.3,
@@ -176,6 +180,17 @@ describe('catalog improvement statistics', () => {
   });
 });
 describe('catalog queries', () => {
+  it('defaults to models and preserves an explicit recipe view in shared links', () => {
+    for (const search of ['', '?view=models', '?view=invalid']) {
+      const query = parseQuery(search, baseline);
+      expect(query.view).toBe('models');
+      expect(queryHref(query)).toBe('/models');
+    }
+    const recipes = parseQuery('?view=recipes', baseline);
+    expect(recipes.view).toBe('recipes');
+    expect(queryHref(recipes)).toBe('/models?view=recipes');
+  });
+
   it('always excludes deprecated records from lists, summaries, facets and counts, including legacy opt-out URLs', () => {
     const source = structuredClone(baseline);
     const retiredModel = source.models.find(
@@ -194,7 +209,7 @@ describe('catalog queries', () => {
     const original = JSON.stringify(source);
     const active = activeCatalog(source);
     const expectedCount = 72 - retiredModel.variants.length - 1;
-    expect(stats(active)).toMatchObject({ models: 27, recipes: expectedCount });
+    expect(stats(active)).toMatchObject({ models: 26, recipes: expectedCount });
     expect(facets(source).family).not.toContain('retired-family');
     expect(facets(source).engine).not.toContain('retired-engine');
     expect(facets(source).hardware).not.toContain('Retired-X1');
@@ -211,7 +226,7 @@ describe('catalog queries', () => {
         ),
       ).toBe(false);
       const summaries = queryModels(source, query).all;
-      expect(summaries).toHaveLength(27);
+      expect(summaries).toHaveLength(26);
       expect(
         summaries
           .find((summary) => summary.model.name === mixedModel.name)!
@@ -351,6 +366,21 @@ describe('catalog queries', () => {
   });
 });
 describe('model summaries and model queries', () => {
+  it('uses the reported metric before an exact legacy report match', () => {
+    const model = baseline.models.find((m) => m.name === 'kimi-k3')!;
+    const result = model.tuning[0];
+    expect(tuningMetric(model, result)).toBe('total_tps_normalized_8gpu');
+    expect(
+      tuningMetric(model, { ...result, metric: 'output_tpm_per_gpu' }),
+    ).toBe('output_tpm_per_gpu');
+    expect(tuningMetric({ ...model, name: 'other' }, result)).toBeUndefined();
+    expect(
+      tuningMetric(model, { ...result, report: 'other.html' }),
+    ).toBeUndefined();
+    expect(
+      tuningMetric(model, { ...result, optimized: 'new@1.0.5' }),
+    ).toBeUndefined();
+  });
   it('defaults omitted recipes and baseline references without inventing measurements', () => {
     const model = baseline.models.find((m) => m.tuning.length)!;
     const withoutRecipes = { ...model, variants: undefined };
@@ -372,10 +402,16 @@ describe('model summaries and model queries', () => {
     );
     const t = model.tuning[0];
     model.tuning = [
-      { ...t, uplift: 999, workloads: [{ name: 'long', uplift: 20 }] },
+      {
+        ...t,
+        metric: 'total_tpm',
+        uplift: 999,
+        workloads: [{ name: 'long', uplift: 20 }],
+      },
       {
         ...t,
         baseline: 'another-baseline@1.0.0',
+        metric: 'ttft_ms@p90',
         workloads: [{ name: 'short', uplift: 30 }],
       },
       {
@@ -394,7 +430,11 @@ describe('model summaries and model queries', () => {
     expect(summary.best).toMatchObject({
       gain: 30,
       workload: 'short',
-      tuning: { baseline: 'another-baseline@1.0.0', optimized: t.optimized },
+      tuning: {
+        baseline: 'another-baseline@1.0.0',
+        optimized: t.optimized,
+        metric: 'ttft_ms@p90',
+      },
       recipe: {
         tuning: [
           expect.objectContaining({ baseline: 'another-baseline@1.0.0' }),
@@ -419,7 +459,41 @@ describe('model summaries and model queries', () => {
     model.variants = [];
     expect(summarizeModel(model)).toMatchObject({ recipes: [], best: null });
   });
-  it('qualifies models by matching recipes, then summarizes all their recipes', () => {
+  it('distinguishes a whole-series search from a selected filter or a recipe search', () => {
+    const model = (search: string) =>
+      queryModels(baseline, parseQuery(search, baseline)).all.find(
+        (entry) => entry.model.name === 'glm-5.3-flash',
+      )!;
+    expect(model('?q=glm-5.3-flash').filters).toBeUndefined();
+    for (const facet of [
+      'family=glm',
+      'vendor=nvidia',
+      'engine=sglang',
+      'topology=single-node',
+    ]) {
+      const entry = model('?' + facet);
+      expect(entry.filters).toBeDefined();
+      expect(entry.recipes).toHaveLength(entry.totalRecipes);
+    }
+    const narrowed = model('?q=sglang-tp8-h100-optimized');
+    expect(narrowed.filters?.q).toBe('sglang-tp8-h100-optimized');
+    expect(narrowed.recipes).toHaveLength(1);
+    expect(narrowed.best?.gain).toBe(5.4);
+  });
+  it('shows the measured recipe GPU total only when the topology gives a reliable count', () => {
+    const variant = baseline.models[0].variants[0];
+    const gpuProduct = ['NVIDIA-H100-80GB-HBM3', 'NVIDIA-B300-SXM6-AC'];
+    const label = (topology: string, gpus?: number, nodes?: number) =>
+      tuningHardwareText(
+        { ...variant, requires: { gpuProduct, topology, gpus, nodes } },
+        [gpuProduct[0]],
+      );
+    expect(label('single-node', 1)).toBe('H100 × 1');
+    expect(label('lws', 8, 4)).toBe('H100 × 32');
+    expect(label('pd', 1)).toBe('H100');
+    expect(label('single-node')).toBe('H100');
+  });
+  it('uses only matching hardware and measurements, retaining the unfiltered total', () => {
     const models = queryModels(baseline, {
       ...initialQuery,
       q: 'glm-5.3-flash',
@@ -427,14 +501,101 @@ describe('model summaries and model queries', () => {
     });
     expect(models.total).toBe(1);
     const summary = models.all[0];
-    expect(summary.recipes).toHaveLength(summary.model.variants.length);
-    expect(summary.best?.recipe.variant.id).toBe('sglang-tp8-b300-optimized');
-    expect(summary.best?.gain).toBe(12.5);
+    expect(summary.recipes).toHaveLength(2);
+    expect(summary.totalRecipes).toBe(4);
+    expect(summary.products).toEqual(['NVIDIA-H100-80GB-HBM3']);
+    expect(summary.hardwareTags).toMatchObject([
+      { product: 'NVIDIA-B300-SXM6-AC', matched: false },
+      { product: 'NVIDIA-H100-80GB-HBM3', matched: true },
+    ]);
+    expect(summary.best?.recipe.variant.id).toBe('sglang-tp8-h100-optimized');
+    expect(summary.best?.gain).toBe(5.4);
     const sorted = queryModels(baseline, { ...initialQuery, view: 'models' });
     expect(sorted.all[0].best?.gain).toBe(195.3);
     const missing = sorted.all.findIndex((s) => !s.best);
     expect(sorted.all.slice(missing).every((s) => s.best == null)).toBe(true);
     expect(queryModels(baseline, { ...initialQuery, page: 999 }).page).toBe(3);
+  });
+  it('groups quantizations before pagination, with member-specific tuning and links', () => {
+    const base = baseline.models.find((m) => m.name === 'glm-5.3-flash')!;
+    const name = base.name + '-w8a8';
+    const quantized = {
+      ...base,
+      name,
+      displayName: 'GLM-5.3-Flash-W8A8',
+      series: base.name,
+      quantization: 'w8a8',
+      variants: base.variants.map((v) => ({
+        ...v,
+        path: `models/${name}/${v.id}.yaml`,
+        history: `models/${name}/${v.id}.history.json`,
+        requires: {
+          ...v.requires,
+          gpuProduct: ['Ascend-910B4', 'Ascend-950DT'],
+        },
+      })),
+      tuning: [
+        { ...base.tuning[0], workloads: [{ name: 'long', uplift: 53.5 }] },
+      ],
+    };
+    const catalog = parseCatalog({
+      ...baseline,
+      count: 2,
+      models: [quantized, base],
+    });
+    const result = queryModels(catalog, initialQuery);
+    expect(result.total).toBe(1);
+    const summary = result.all[0];
+    expect(summary.model.name).toBe(base.name);
+    expect(summary.products).toHaveLength(4);
+    expect(summary.recipes).toHaveLength(8);
+    expect(new Set(summary.recipes.map((r) => r.key)).size).toBe(8);
+    expect(summary.best?.gain).toBe(53.5);
+    expect(detailHref(summary.best!.recipe, '')).toBe(
+      `/recipe?model=${name}&id=sglang-tp8-h100-optimized`,
+    );
+    expect(modelHref(summary.best!.recipe.model)).toBe(
+      `/model?id=${base.name}`,
+    );
+    expect(stats(catalog)).toMatchObject({
+      models: 1,
+      recipes: 8,
+      optimizedPairs: 3,
+      tunedModels: 1,
+      optimizedCoverage: 100,
+    });
+    const match = queryModels(catalog, {
+      ...initialQuery,
+      hardware: ['Ascend-910B4'],
+    }).all[0];
+    expect(match).toMatchObject({
+      products: ['Ascend-910B4'],
+      totalRecipes: 8,
+      model: { name: base.name },
+    });
+    expect(match.recipes).toHaveLength(4);
+    expect(match.hardwareTags).toMatchObject([
+      { product: 'Ascend-910B4', matched: true },
+      { product: 'Ascend-950DT', matched: false },
+      { product: 'NVIDIA-B300-SXM6-AC', matched: false },
+      { product: 'NVIDIA-H100-80GB-HBM3', matched: false },
+    ]);
+    const vendor = queryModels(catalog, {
+      ...initialQuery,
+      vendor: 'ascend',
+      engine: 'sglang',
+    }).all[0];
+    expect(vendor.hardwareTags).toMatchObject([
+      { matched: true, filters: { vendor: 'ascend' } },
+      { matched: true, filters: { vendor: 'ascend' } },
+      { matched: false, filters: { vendor: '', engine: 'sglang' } },
+      { matched: false, filters: { vendor: '', engine: 'sglang' } },
+    ]);
+    expect(
+      queryModels(catalog, { ...initialQuery, q: 'w8a8' }).all[0].recipes,
+    ).toHaveLength(4);
+    delete catalog.models[0].series;
+    expect(queryModels(catalog, initialQuery).total).toBe(2);
   });
   it('retains models without recipes when no recipe-specific filter is active', () => {
     const model = {

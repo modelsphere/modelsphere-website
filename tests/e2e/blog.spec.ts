@@ -5,6 +5,20 @@ import {
 } from '../helpers/blog-expectations';
 const blog = readBlogExpectations();
 const mock = blog.source === 'mock';
+test('clicking the selected blog category again clears it', async ({
+  page,
+}) => {
+  test.skip(!blog.posts.length, 'No published articles');
+  await page.goto('/blog');
+  const categories = page
+    .getByRole('group', { name: '文章分类' })
+    .getByRole('button');
+  await categories.nth(1).click();
+  await expect(page).toHaveURL(/category=/);
+  await categories.nth(1).click();
+  await expect(page).not.toHaveURL(/category=/);
+  await expect(categories.first()).toHaveAttribute('aria-pressed', 'true');
+});
 const title = '从请求到 Token：理解大模型推理的基础设施协作';
 test('blog navigation, published listing and real 404 responses', async ({
   page,

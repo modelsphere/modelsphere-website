@@ -23,7 +23,7 @@ export default function CatalogSort({
             context === 'models'
               ? translate({
                   id: 'site.f7e6d40ff9f5',
-                  message: '按调优配方最佳提升排序',
+                  message: '按调优最佳提升排序',
                 })
               : translate({
                   id: 'site.26ba23cf9e57',

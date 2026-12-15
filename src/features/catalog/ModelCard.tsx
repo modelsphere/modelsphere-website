@@ -1,43 +1,171 @@
 import { translate } from '@docusaurus/Translate';
-import React from 'react';
+import React, { useId, useState } from 'react';
 import CatalogLink from './CatalogLink';
+import { CardActionLink, CardIconLink } from './components';
+import CardSummary, { measurementText } from './CardSummary';
 import {
   detailHref,
-  modelHref,
+  hardwareLabel,
+  seriesId,
   reportUrl,
   role,
-  type ModelSummary,
+  tuningMetric,
+  tuningHardwareText,
 } from './data';
-import { reportHref } from './routes';
+import type { ModelResult } from './query';
+import { modelRoute, reportHref } from './routes';
 import styles from './styles.module.css';
 import GainMeter from './GainMeter';
+import { metricLabel } from './metricLabel';
 
 interface Props {
-  summary: ModelSummary;
+  summary: ModelResult;
   version: string;
   returnTo?: string;
 }
 
-export function ModelTuning({ summary, version, returnTo }: Props) {
+export function RecipeCount({ summary }: Pick<Props, 'summary'>) {
+  const filtered = Boolean(summary.filters);
+  return (
+    <span className={styles.modelCount}>
+      <span>
+        {filtered
+          ? translate({ id: 'catalog.matchingRecipes', message: '匹配配方' })
+          : translate({ id: 'site.c5591decc296', message: '可用配方' })}
+      </span>{' '}
+      <strong>{summary.recipes.length}</strong>
+      {filtered && <span> / {summary.totalRecipes}</span>}
+    </span>
+  );
+}
+
+export function ModelHardware({
+  summary,
+  version,
+  returnTo,
+  showRecipeCount = false,
+}: Props & { showRecipeCount?: boolean }) {
+  const tooltipId = useId();
+  const [hint, setHint] = useState<string | null>(null);
+  return (
+    <div className={styles.modelHardware}>
+      <div className={styles.modelCounts}>
+        <span className={styles.modelCount}>
+          <span>
+            {translate({ id: 'catalog.hardwareTypes', message: '适配硬件' })}
+          </span>{' '}
+          <strong>{summary.hardwareTags.length}</strong>
+        </span>
+        {showRecipeCount && <RecipeCount summary={summary} />}
+      </div>
+      <div className={styles.hardwareTags}>
+        {summary.hardwareTags.map(({ product, matched, filters }) => (
+          <span
+            key={product}
+            className={styles.hardwareTag}
+            onMouseEnter={() => setHint(product)}
+            onMouseLeave={() => setHint(null)}
+          >
+            <CatalogLink
+              to={modelRoute(seriesId(summary.model), '', {
+                ...filters,
+                hardware: product,
+              })}
+              version={version}
+              returnTo={returnTo}
+              data-hardware-match={matched}
+              aria-describedby={hint === product ? tooltipId : undefined}
+              onFocus={() => setHint(product)}
+              onBlur={() => setHint(null)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setHint(null);
+              }}
+            >
+              {hardwareLabel(product)}
+            </CatalogLink>
+            {hint === product && (
+              <span
+                id={tooltipId}
+                role="tooltip"
+                className={styles.copyTooltip}
+              >
+                {translate({
+                  id: 'catalog.viewHardwareRecipes',
+                  message: '查看对应配方',
+                })}
+              </span>
+            )}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ModelTuning({
+  summary,
+  version,
+  returnTo,
+  cardHref,
+}: Props & { cardHref?: string }) {
   const best = summary.best;
-  const baseline =
+  const bestHref =
     best &&
-    summary.recipes.find(
-      (r) => r.variant.id === best.tuning.baseline.split('@')[0],
+    detailHref(
+      best.recipe,
+      version,
+      best.tuning.optimized.split('@')[1],
+      returnTo,
     );
+  const metric = best && tuningMetric(best.recipe.model, best.tuning);
   return (
     <div className={styles.modelTuning}>
       <div className={styles.gain}>
+        <div className={styles.modelTuningTitle}>
+          <h3>
+            {summary.filters
+              ? translate({
+                  id: 'catalog.matchingGain',
+                  message: '匹配配方最佳提升',
+                })
+              : translate({
+                  id: 'catalog.bestTuningGain',
+                  message: '调优最佳提升',
+                })}
+          </h3>
+          {bestHref && (
+            <CardIconLink
+              to={bestHref}
+              version={version}
+              returnTo={returnTo}
+              label={translate({
+                id: 'catalog.viewBestRecipe',
+                message: '查看该配方详情',
+              })}
+            />
+          )}
+        </div>
         <GainMeter
           value={best?.gain ?? null}
           version={version}
           returnTo={returnTo}
-          label={translate({
-            id: 'site.9d6b32790955',
-            message: '调优配方最佳提升',
-          })}
+          label={
+            best && (
+              <span
+                className={styles.modelMetric}
+                title={best.tuning.metric || undefined}
+              >
+                {metric
+                  ? metricLabel(metric)
+                  : translate({
+                      id: 'catalog.metric.missing',
+                      message: '指标未提供',
+                    })}
+              </span>
+            )
+          }
           valueHref={
-            best && reportUrl(best.recipe)
+            best && reportUrl(best.recipe, best.tuning)
               ? reportHref(best.recipe, version, returnTo, best.tuning.report)
               : undefined
           }
@@ -50,66 +178,32 @@ export function ModelTuning({ summary, version, returnTo }: Props) {
               : undefined
           }
         />
-        {best && (
-          <p className={styles.measurement}>
-            {best.workload
-              ? `${best.workload} tokens`
-              : translate({
-                  id: 'site.26e392942cda',
-                  message: '负载未提供',
-                })}{' '}
-            {translate({ id: 'site.54130614ce4a', message: ' · 测于 v' })}
-            {best.tuning.optimized.split('@')[1] ||
-              translate({ id: 'site.756762e293f2', message: '未提供' })}
-          </p>
+        {best && bestHref && (
+          <>
+            <div className={styles.bestRecipe}>
+              <strong>
+                {[
+                  best.recipe.variant.engine,
+                  best.recipe.model.quantization?.toUpperCase(),
+                  tuningHardwareText(best.recipe.variant, summary.products),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </strong>
+              <CatalogLink to={bestHref} version={version} returnTo={returnTo}>
+                {best.recipe.variant.id}
+              </CatalogLink>
+            </div>
+            <CardSummary
+              kind="measurement"
+              text={measurementText(best.workload, best.tuning.optimized)}
+              to={cardHref}
+              version={version}
+              returnTo={returnTo}
+            />
+          </>
         )}
       </div>
-      <dl className={styles.modelTuningFacts}>
-        <div>
-          <dt>{translate({ id: 'site.23727d36d91b', message: '调优配方' })}</dt>
-          <dd>
-            {best ? (
-              <CatalogLink
-                to={detailHref(
-                  best.recipe,
-                  version,
-                  best.tuning.optimized.split('@')[1],
-                  returnTo,
-                )}
-                version={version}
-                returnTo={returnTo}
-              >
-                {best.tuning.optimized}
-              </CatalogLink>
-            ) : (
-              translate({ id: 'site.756762e293f2', message: '未提供' })
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Baseline</dt>
-          <dd>
-            {baseline && best ? (
-              <CatalogLink
-                to={detailHref(
-                  baseline,
-                  version,
-                  best.tuning.baseline.split('@')[1],
-                  returnTo,
-                )}
-                version={version}
-                returnTo={returnTo}
-              >
-                {best.tuning.baseline ||
-                  translate({ id: 'site.756762e293f2', message: '未提供' })}
-              </CatalogLink>
-            ) : (
-              best?.tuning.baseline ||
-              translate({ id: 'site.756762e293f2', message: '未提供' })
-            )}
-          </dd>
-        </div>
-      </dl>
     </div>
   );
 }
@@ -124,6 +218,9 @@ export function ModelRecipeList({ summary, version, returnTo }: Props) {
             version={version}
             returnTo={returnTo}
           >
+            {r.model.name !== summary.model.name && (
+              <small>{r.model.displayName || r.model.name} · </small>
+            )}
             {r.variant.id}
           </CatalogLink>
           <span>
@@ -146,10 +243,11 @@ export function ModelRecipeList({ summary, version, returnTo }: Props) {
 export default function ModelCard(props: Props) {
   const { summary, version, returnTo } = props;
   const { model } = summary;
+  const href = modelRoute(seriesId(model), '', summary.filters);
   return (
     <article
       className={`${styles.recipeCard} ${styles.modelCard}`}
-      data-model-id={model.name}
+      data-model-id={seriesId(model)}
     >
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
@@ -160,7 +258,7 @@ export default function ModelCard(props: Props) {
             </p>
             <h2>
               <CatalogLink
-                to={modelHref(model, version, returnTo)}
+                to={href}
                 version={version}
                 returnTo={returnTo}
                 title={model.displayName || model.name}
@@ -169,28 +267,27 @@ export default function ModelCard(props: Props) {
               </CatalogLink>
             </h2>
           </div>
-          <span className={styles.recipeCount}>
-            <span>
-              {translate({ id: 'site.c5591decc296', message: '可用配方' })}
-            </span>{' '}
-            <strong>{summary.recipes.length}</strong>
-          </span>
         </div>
-        <p className={styles.description}>
-          {model.description ||
-            translate({ id: 'site.4acb91dda8b7', message: '暂无模型说明。' })}
-        </p>
-        <ModelTuning {...props} />
+        <ModelHardware {...props} showRecipeCount />
+        <ModelTuning {...props} cardHref={href} />
       </div>
       <div className={styles.cardFooter}>
-        <CatalogLink
-          className={styles.secondary}
-          to={modelHref(model, version, returnTo)}
+        <CardActionLink
+          to={href}
           version={version}
           returnTo={returnTo}
-        >
-          {translate({ id: 'site.53d096fa52c4', message: '查看模型详情' })}
-        </CatalogLink>
+          label={
+            summary.filters
+              ? translate({
+                  id: 'catalog.viewMatchingRecipes',
+                  message: '查看匹配配方',
+                })
+              : translate({
+                  id: 'catalog.viewModelRecipes',
+                  message: '查看该模型所有配方',
+                })
+          }
+        />
       </div>
     </article>
   );

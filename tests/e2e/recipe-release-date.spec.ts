@@ -23,7 +23,7 @@ for (const context of ['catalog', 'model'] as const) {
       );
       await page.goto(
         context === 'catalog'
-          ? '/models?q=glm5.3'
+          ? '/models?q=glm5.3&view=recipes'
           : '/models/detail?modelId=glm5.3',
       );
       const card = page.locator(

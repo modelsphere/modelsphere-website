@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parse as parseYaml } from 'yaml';
 import baselineInput from '../../../content/catalog/baseline.json';
 import baselineSource from '../../../content/catalog/baseline-source.json';
+import legacyReportMetrics from '../../../content/catalog/legacy-report-metrics.json';
 import source from '../../../content/catalog/source.json';
 import { modelRoute, recipeRoute } from './routes';
 
@@ -11,6 +12,7 @@ const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const tuningSchema = z.object({
   baseline: z.string().default(''),
   optimized: z.string(),
+  metric: z.string().trim().optional(),
   uplift: z.number().finite().optional(),
   workloads: z
     .array(z.object({ name: z.string(), uplift: z.number().finite() }))
@@ -58,6 +60,7 @@ const catalogSchema = z.object({
       displayName: z.string().optional(),
       description: z.string().optional(),
       family: z.string().optional(),
+      series: id.optional(),
       tags: z.array(z.string()).default([]),
       defaultVariant: z.string().optional(),
       quantization: z.string().optional(),
@@ -86,6 +89,8 @@ export interface Recipe {
 export interface ModelSummary {
   model: Model;
   recipes: Recipe[];
+  totalRecipes: number;
+  products: string[];
   best: {
     recipe: Recipe;
     tuning: Tuning;
@@ -178,7 +183,7 @@ export async function loadCatalog(signal?: AbortSignal) {
   versions.set(catalog.commit, catalog);
   return catalog;
 }
-export function recipesOf(catalog: Catalog): Recipe[] {
+export function recipesOf(catalog: Pick<Catalog, 'models'>): Recipe[] {
   return catalog.models.flatMap(recipesForModel);
 }
 function recipesForModel(model: Model): Recipe[] {
@@ -220,8 +225,43 @@ function recipesForModel(model: Model): Recipe[] {
     };
   });
 }
-export function summarizeModel(model: Model): ModelSummary {
-  const recipes = recipesForModel(model);
+export const seriesId = (model: Model) => model.series ?? model.name;
+
+// These reports predate tuning.metric. Match the original owner, report and
+// measured version so a new result never inherits its series' metric.
+const reportMetrics: Readonly<Record<string, string>> = legacyReportMetrics;
+export function tuningMetric(model: Model, tuning: Tuning) {
+  if (tuning.metric) return tuning.metric;
+  if (!tuning.report) return undefined;
+  return reportMetrics[`${model.name}/${tuning.report}#${tuning.optimized}`];
+}
+
+// Keep recipe ownership intact: variant IDs and tuning references are local
+// to a single catalog record, even when records share a series.
+export function modelGroups(models: Model[]) {
+  const groups = new Map<string, Model[]>();
+  for (const model of models) {
+    const id = seriesId(model);
+    const members = groups.get(id);
+    if (members) members.push(model);
+    else groups.set(id, [model]);
+  }
+  return Array.from(groups, ([id, members]) => ({
+    id,
+    members,
+    model:
+      members.find((m) => m.name === id) ??
+      members.find((m) => !m.quantization) ??
+      members[0],
+  }));
+}
+
+export function summarizeModel(
+  model: Model,
+  recipes = recipesForModel(model),
+  totalRecipes = recipes.length,
+  products = recipes.flatMap((r) => r.variant.requires.gpuProduct),
+): ModelSummary {
   const best = recipes
     .filter((r) => r.quotedGain != null)
     .sort(
@@ -230,6 +270,8 @@ export function summarizeModel(model: Model): ModelSummary {
   return {
     model,
     recipes,
+    totalRecipes,
+    products: Array.from(new Set(products)).sort(),
     best: best
       ? {
           recipe: best,
@@ -240,14 +282,25 @@ export function summarizeModel(model: Model): ModelSummary {
       : null,
   };
 }
+export function hardwareLabel(product: string) {
+  return product
+    .replace(/^NVIDIA-/, '')
+    .replace(/-80GB-HBM3|-SXM4-80GB|-SXM6-AC/g, '');
+}
 export function hardware(v: Variant) {
   return v.requires.gpus === 0
     ? ['无需 GPU']
-    : v.requires.gpuProduct.map((p) =>
-        p
-          .replace(/^NVIDIA-/, '')
-          .replace(/-80GB-HBM3|-SXM4-80GB|-SXM6-AC/g, ''),
-      );
+    : v.requires.gpuProduct.map(hardwareLabel);
+}
+export function tuningHardwareText(v: Variant, products: string[]) {
+  const { gpuProduct, gpus, nodes, topology } = v.requires;
+  const labels = gpuProduct
+    .filter((product) => products.includes(product))
+    .map(hardwareLabel)
+    .join(' / ');
+  // PD has separate prefill and decode pools. Its per-pod count is not a total.
+  if (!labels || !gpus || topology === 'pd') return labels;
+  return `${labels} × ${gpus * (nodes ?? 1)}`;
 }
 export function hardwareText(v: Variant) {
   const labels = hardware(v).join(' / ') || (v.requires.vendor ?? 'GPU 未指定');
@@ -283,7 +336,7 @@ export function detailHref(
   );
 }
 export function modelHref(m: Model, _version?: string, _returnTo?: string) {
-  return modelRoute(m.name);
+  return modelRoute(seriesId(m));
 }
 export function stats(c: Catalog) {
   const rs = recipesOf(c);
@@ -300,17 +353,13 @@ export function stats(c: Catalog) {
     .sort((a, b) => a - b);
   const middle = Math.floor(gains.length / 2);
   const bestImprovement = gains.at(-1) ?? null;
+  const models = new Set(c.models.map(seriesId)).size;
+  const tuned = new Set(pairs.map((p) => seriesId(p.recipe.model))).size;
   return {
-    models: c.models.length,
+    models,
     recipes: rs.length,
     optimizedPairs: pairs.length,
-    optimizedCoverage: c.models.length
-      ? Math.round(
-          (new Set(pairs.map((p) => p.recipe.model.name)).size /
-            c.models.length) *
-            100,
-        )
-      : 0,
+    optimizedCoverage: models ? Math.round((tuned / models) * 100) : 0,
     medianImprovement: gains.length
       ? gains.length % 2
         ? gains[middle]
@@ -321,7 +370,7 @@ export function stats(c: Catalog) {
     bestRecipe:
       pairs.find((p) => p.gain != null && p.gain === bestImprovement)?.recipe ??
       null,
-    tunedModels: c.models.filter((m) => m.tuning.length).length,
+    tunedModels: tuned,
     reports: c.models.reduce((n, m) => n + m.reports.length, 0),
     hardware: new Set(rs.flatMap((r) => r.variant.requires.gpuProduct)).size,
     engines: Array.from(new Set(rs.map((r) => r.variant.engine)))

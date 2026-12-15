@@ -3,6 +3,7 @@ import { translate } from '@docusaurus/Translate';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import CatalogLink from './CatalogLink';
+import CardSummary, { measurementText } from './CardSummary';
 import {
   baselineInfo,
   config,
@@ -356,29 +357,38 @@ function RecipeTitleLink({
   );
 }
 
-function ModelRecipesLink({
-  r,
-  version,
-  returnTo,
-}: {
-  r: Recipe;
+interface CardLinkProps {
+  to: string;
+  label: string;
   version: string;
   returnTo?: string;
-}) {
+}
+
+export function CardActionLink({ label, ...props }: CardLinkProps) {
+  return (
+    <CatalogLink
+      className={`${styles.secondary} ${styles.recipeCardLink}`}
+      {...props}
+    >
+      <span className={styles.recipeActionLabel}>
+        {label}
+        <Icon name="arrow" />
+      </span>
+    </CatalogLink>
+  );
+}
+
+export function CardIconLink({ to, label, version, returnTo }: CardLinkProps) {
   const tooltipId = useId();
   const [dismissed, setDismissed] = useState(false);
-  const label = translate({
-    id: 'catalog.viewModelRecipes',
-    message: '查看该模型所有配方',
-  });
   return (
     <span
-      className={styles.modelLinkWrap}
+      className={styles.cardIconWrap}
       onMouseEnter={() => setDismissed(false)}
     >
       <CatalogLink
-        className={styles.modelLink}
-        to={modelHref(r.model, version, returnTo)}
+        className={styles.cardIconLink}
+        to={to}
         version={version}
         returnTo={returnTo}
         aria-label={label}
@@ -407,21 +417,18 @@ export function RecipeCard({
   version,
   returnTo,
   copy,
-  context = 'catalog',
+  headingAs: Heading = 'h2',
 }: {
   r: Recipe;
   version: string;
   returnTo?: string;
   copy: () => Promise<string>;
-  context?: 'catalog' | 'model';
+  headingAs?: 'h2' | 'h3';
 }) {
   const badge = role(r);
-  const Heading = context === 'model' ? 'h3' : 'h2';
+  const href = detailHref(r, version, undefined, returnTo);
   return (
-    <article
-      className={`${styles.recipeCard}${context === 'model' ? ` ${styles.modelRecipe}` : ''}`}
-      data-recipe-id={r.key}
-    >
+    <article className={styles.recipeCard} data-recipe-id={r.key}>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
@@ -431,26 +438,21 @@ export function RecipeCard({
               <span>· {translate({ message: topologyLabel(r.variant) })}</span>
             </p>
             <Heading className={styles.recipeTitle}>
-              {context === 'catalog' ? (
-                <RecipeTitleLink
-                  label={r.model.displayName || r.model.name}
-                  to={detailHref(r, version, undefined, returnTo)}
-                  version={version}
-                  returnTo={returnTo}
-                />
-              ) : (
-                <CatalogLink
-                  to={detailHref(r, version, undefined, returnTo)}
-                  version={version}
-                  returnTo={returnTo}
-                  title={r.variant.id}
-                >
-                  {r.variant.id}
-                </CatalogLink>
-              )}
-              {context === 'catalog' && (
-                <ModelRecipesLink r={r} version={version} returnTo={returnTo} />
-              )}
+              <RecipeTitleLink
+                label={r.model.displayName || r.model.name}
+                to={href}
+                version={version}
+                returnTo={returnTo}
+              />
+              <CardIconLink
+                to={modelHref(r.model, version, returnTo)}
+                version={version}
+                returnTo={returnTo}
+                label={translate({
+                  id: 'catalog.viewModelRecipes',
+                  message: '查看该模型所有配方',
+                })}
+              />
             </Heading>
           </div>
           <span
@@ -463,40 +465,17 @@ export function RecipeCard({
                 : translate({ id: 'site.8be3a0d72f4d', message: '部署配方' })}
           </span>
         </div>
-        {context === 'catalog' && (
-          <p className={styles.recipeHardware} data-recipe-hardware="">
-            <Icon name="chip" />
-            <strong>{translateCopy(hardwareText(r.variant))}</strong>
-          </p>
-        )}
-        <dl
-          className={`${styles.recipeModel}${context === 'catalog' ? ` ${styles.recipeName}` : ''}`}
-        >
+        <p className={styles.recipeHardware} data-recipe-hardware="">
+          <Icon name="chip" />
+          <strong>{translateCopy(hardwareText(r.variant))}</strong>
+        </p>
+        <dl className={styles.recipeName}>
           <div>
-            <dt>
-              {context === 'catalog'
-                ? translate({ id: 'catalog.recipeName', message: '配方' })
-                : translate({ id: 'site.c98e118e0a43', message: '模型' })}
-            </dt>
+            <dt>{translate({ id: 'catalog.recipeName', message: '配方' })}</dt>
             <dd>
-              {context === 'catalog' ? (
-                <CatalogLink
-                  to={detailHref(r, version, undefined, returnTo)}
-                  version={version}
-                  returnTo={returnTo}
-                >
-                  {r.variant.id}
-                </CatalogLink>
-              ) : (
-                <span className={styles.modelReference}>
-                  {r.model.displayName || r.model.name}
-                  <ModelRecipesLink
-                    r={r}
-                    version={version}
-                    returnTo={returnTo}
-                  />
-                </span>
-              )}
+              <CatalogLink to={href} version={version} returnTo={returnTo}>
+                {r.variant.id}
+              </CatalogLink>
             </dd>
           </div>
         </dl>
@@ -519,9 +498,6 @@ export function RecipeCard({
           />
         </div>
         <div className={styles.chips}>
-          {context === 'model' && (
-            <span>{translateCopy(hardwareText(r.variant))}</span>
-          )}
           <span className={styles.engineChip}>{r.variant.engine}</span>
           {isDefault(r) && (
             <span>
@@ -534,20 +510,25 @@ export function RecipeCard({
             </span>
           )}
         </div>
-        <p className={styles.description}>
-          {r.variant.description ??
+        <CardSummary
+          kind="description"
+          to={href}
+          version={version}
+          returnTo={returnTo}
+          text={
+            r.variant.description ??
             r.model.description ??
-            translate({ id: 'site.3a03ba079a53', message: '暂无说明。' })}
-        </p>
+            translate({ id: 'site.3a03ba079a53', message: '暂无说明。' })
+          }
+        />
         {r.quotedGain != null && (
-          <p className={styles.measurement}>
-            {r.workload ??
-              translate({ id: 'site.26e392942cda', message: '负载未提供' })}
-            {r.workload ? ' tokens' : ''}{' '}
-            {translate({ id: 'site.54130614ce4a', message: ' · 测于 v' })}
-            {r.tuning[0]?.optimized.split('@')[1] ??
-              translate({ id: 'site.756762e293f2', message: '未提供' })}
-          </p>
+          <CardSummary
+            kind="measurement"
+            to={href}
+            version={version}
+            returnTo={returnTo}
+            text={measurementText(r.workload, r.tuning[0].optimized)}
+          />
         )}
       </div>
       <div className={styles.cardFooter}>
@@ -589,17 +570,12 @@ export function RecipeCard({
           </div>
         </dl>
         <div className={styles.cardActions}>
-          <CatalogLink
-            className={`${styles.secondary} ${styles.recipeCardLink}`}
-            to={detailHref(r, version, undefined, returnTo)}
+          <CardActionLink
+            to={href}
             version={version}
             returnTo={returnTo}
-          >
-            <span className={styles.recipeActionLabel}>
-              {translate({ id: 'catalog.viewRecipe', message: '查看配方' })}
-              <Icon name="arrow" />
-            </span>
-          </CatalogLink>
+            label={translate({ id: 'catalog.viewRecipe', message: '查看配方' })}
+          />
           <CopyButton
             getText={copy}
             label={translate({

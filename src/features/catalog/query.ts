@@ -1,11 +1,14 @@
 import {
   hardware,
   isDefault,
+  modelGroups,
   role,
   recipesOf,
+  seriesId,
   summarizeModel,
   topology,
   type Catalog,
+  type Model,
   type Recipe,
 } from './data';
 import { hardwareVendor, variantVendors } from './hardware';
@@ -23,6 +26,10 @@ export interface Query {
   page: number;
   dataVersion: string;
 }
+export type RecipeFilters = Pick<
+  Query,
+  'q' | 'family' | 'engine' | 'role' | 'vendor' | 'hardware' | 'topology'
+>;
 export const PAGE_SIZE = 12;
 const sortOptions = [
   'improvement-desc',
@@ -41,7 +48,7 @@ export const initialQuery: Query = {
   vendor: '',
   hardware: [],
   topology: '',
-  view: 'recipes',
+  view: 'models',
   layout: 'cards',
   sort: 'improvement-desc',
   page: 1,
@@ -105,7 +112,7 @@ export function parseQuery(search: string, c: Catalog): Query {
       new Set(p.getAll('hardware').filter((x) => products.includes(x))),
     ),
     topology: allowed('topology', ['single-node', 'lws', 'pd']),
-    view: allowed('view', ['models', 'recipes'], 'recipes'),
+    view: allowed('view', ['models', 'recipes'], initialQuery.view),
     layout: allowed('layout', ['cards', 'table'], 'cards'),
     sort: parseSort(p.get('sort')),
     page:
@@ -131,80 +138,170 @@ export function queryHref(q: Query) {
     if (q[k] && q[k] !== initialQuery[k]) p.set(k, String(q[k]));
   return '/models' + (p.size ? '?' + p.toString() : '');
 }
+export function productMatches(
+  product: string,
+  variant: Recipe['variant'],
+  q: RecipeFilters,
+) {
+  return (
+    (!q.hardware.length || q.hardware.includes(product)) &&
+    (!q.vendor || hardwareVendor(product, variant.requires.vendor) === q.vendor)
+  );
+}
+export function matchesRecipe(r: Recipe, q: RecipeFilters) {
+  const m = r.model,
+    v = r.variant;
+  const text = [
+    m.name,
+    m.series,
+    m.quantization,
+    m.displayName,
+    m.description,
+    m.family,
+    m.source?.hf,
+    ...m.tags,
+    v.id,
+    v.description,
+    v.engine,
+    v.image?.repository,
+    v.image?.tag,
+    ...v.requires.gpuProduct,
+    ...hardware(v),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return (
+    (!q.q || text.includes(q.q.toLowerCase())) &&
+    (!q.family || m.family === q.family) &&
+    (!q.engine || v.engine === q.engine) &&
+    (!q.role || (q.role === 'default' ? isDefault(r) : role(r) === q.role)) &&
+    (!q.topology || topology(v) === q.topology) &&
+    (!q.vendor || variantVendors(v).includes(q.vendor)) &&
+    (!q.hardware.length ||
+      v.requires.gpuProduct.some((x) => productMatches(x, v, q)))
+  );
+}
 export function queryRecipes(c: Catalog, q: Query) {
   const list = recipesOf(activeCatalog(c))
-    .filter((r) => {
-      const m = r.model,
-        v = r.variant;
-      const text = [
-        m.name,
-        m.displayName,
-        m.description,
-        m.family,
-        m.source?.hf,
-        ...m.tags,
-        v.id,
-        v.description,
-        v.engine,
-        v.image?.repository,
-        v.image?.tag,
-        ...v.requires.gpuProduct,
-        ...hardware(v),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return (
-        (!q.q || text.includes(q.q.toLowerCase())) &&
-        (!q.family || m.family === q.family) &&
-        (!q.engine || v.engine === q.engine) &&
-        (!q.role ||
-          (q.role === 'default' ? isDefault(r) : role(r) === q.role)) &&
-        (!q.topology || topology(v) === q.topology) &&
-        (!q.vendor || variantVendors(v).includes(q.vendor)) &&
-        (!q.hardware.length ||
-          q.hardware.some(
-            (x) =>
-              v.requires.gpuProduct.includes(x) &&
-              (!q.vendor || hardwareVendor(x, v.requires.vendor) === q.vendor),
-          ))
-      );
-    })
+    .filter((r) => matchesRecipe(r, q))
     .sort((a, b) => compare(a, b, q.sort));
   return paginate(list, q.page);
 }
-export function queryModels(c: Catalog, q: Query) {
-  c = activeCatalog(c);
-  const matching = new Set(queryRecipes(c, q).all.map((r) => r.model.name));
-  const entries = c.models
-    .filter((model) => {
-      if (matching.has(model.name)) return true;
-      if (
-        model.variants.length ||
-        q.engine ||
-        q.role ||
-        q.vendor ||
-        q.hardware.length ||
-        q.topology
-      )
-        return false;
-      const text = [
-        model.name,
-        model.displayName,
-        model.description,
-        model.family,
-        model.source?.hf,
-        ...model.tags,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return (
-        (!q.q || text.includes(q.q.toLowerCase())) &&
-        (!q.family || model.family === q.family)
+// The hardware inventory belongs to the series. Gains and recipe counts only
+// use matching recipes, even when other supported GPUs remain visible.
+function modelHardwareTags(
+  members: Model[],
+  products: string[],
+  filters?: RecipeFilters,
+) {
+  if (!filters?.vendor && !filters?.hardware.length)
+    return products.map((product) => ({
+      product,
+      matched: undefined,
+      filters,
+    }));
+
+  const otherFilters = { ...filters, vendor: '', hardware: [] };
+  const targets = new Map<string, RecipeFilters | undefined>();
+  for (const recipe of recipesOf({ models: members })) {
+    const compatible = matchesRecipe(recipe, otherFilters);
+    for (const product of recipe.variant.requires.gpuProduct) {
+      // A muted tag can switch vendors. Keep the other filters when they
+      // still yield a recipe, otherwise open this GPU's recipes directly.
+      if (!targets.has(product)) targets.set(product, undefined);
+      if (!compatible) continue;
+      const sameVendor =
+        !filters.vendor ||
+        hardwareVendor(product, recipe.variant.requires.vendor) ===
+          filters.vendor;
+      if (sameVendor || !targets.get(product))
+        targets.set(product, sameVendor ? filters : otherFilters);
+    }
+  }
+  return Array.from(targets.keys())
+    .sort()
+    .map((product) => ({
+      product,
+      matched: products.includes(product),
+      filters: targets.get(product),
+    }));
+}
+
+export function queryModels(
+  c: Catalog,
+  q: Query,
+  matches = queryRecipes(c, q).all,
+) {
+  const matching = new Map<string, Recipe[]>();
+  for (const recipe of matches) {
+    const id = seriesId(recipe.model);
+    const group = matching.get(id);
+    if (group) group.push(recipe);
+    else matching.set(id, [recipe]);
+  }
+  const entries = modelGroups(activeCatalog(c).models)
+    .flatMap(({ id, members, model }) => {
+      const recipes = matching.get(id) ?? [];
+      const total = members.reduce((n, m) => n + m.variants.length, 0);
+      if (!recipes.length) {
+        if (
+          total ||
+          q.engine ||
+          q.role ||
+          q.vendor ||
+          q.hardware.length ||
+          q.topology
+        )
+          return [];
+        if (
+          !members.some(
+            (m) =>
+              (!q.family || m.family === q.family) &&
+              [
+                id,
+                m.name,
+                m.displayName,
+                m.description,
+                m.family,
+                m.source?.hf,
+                m.quantization,
+                ...m.tags,
+              ]
+                .join(' ')
+                .toLowerCase()
+                .includes(q.q.toLowerCase()),
+          )
+        )
+          return [];
+      }
+      const products = recipes.flatMap(({ variant }) =>
+        variant.requires.gpuProduct.filter((p) =>
+          productMatches(p, variant, q),
+        ),
       );
+      const { family, engine, role, vendor, hardware, topology } = q;
+      // A model-name search that matches the whole series needs no detail filter.
+      const search = recipes.length < total ? q.q : '';
+      const filters =
+        family ||
+        engine ||
+        role ||
+        vendor ||
+        hardware.length ||
+        topology ||
+        search
+          ? { q: search, family, engine, role, vendor, hardware, topology }
+          : undefined;
+      const summary = summarizeModel(model, recipes, total, products);
+      return [
+        {
+          ...summary,
+          filters,
+          hardwareTags: modelHardwareTags(members, summary.products, filters),
+        },
+      ];
     })
-    .map(summarizeModel)
     .sort((a, b) => {
       if (q.sort === 'improvement-desc') {
         const missing = Number(a.best == null) - Number(b.best == null);
@@ -230,6 +327,8 @@ export function queryModels(c: Catalog, q: Query) {
     });
   return paginate(entries, q.page);
 }
+export type ModelResult = ReturnType<typeof queryModels>['items'][number];
+
 function paginate<T>(entries: T[], requestedPage: number) {
   const pages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE)),
     page = Math.min(requestedPage, pages);

@@ -1,9 +1,32 @@
 import type { Recipe } from './data';
+import type { RecipeFilters } from './query';
 
-export function modelRoute(modelId: string, dataVersion = '', sort = '') {
+export function modelRoute(
+  modelId: string,
+  dataVersion = '',
+  filters: Partial<Omit<RecipeFilters, 'hardware'>> & {
+    sort?: string;
+    hardware?: string | string[];
+  } = {},
+) {
   const params = new URLSearchParams({ id: modelId });
   if (dataVersion) params.set('dataVersion', dataVersion);
+  const { sort, hardware } = filters;
   if (sort) params.set('sort', sort);
+  for (const key of [
+    'q',
+    'family',
+    'engine',
+    'role',
+    'vendor',
+    'topology',
+  ] as const) {
+    const value = filters[key];
+    if (value) params.set(key, value);
+  }
+  if (hardware) {
+    for (const product of [hardware].flat()) params.append('hardware', product);
+  }
   return '/model?' + params.toString();
 }
 

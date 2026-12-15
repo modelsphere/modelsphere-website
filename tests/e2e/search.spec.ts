@@ -32,6 +32,14 @@ test('global search is lazy, keyboard accessible, and restores focus', async ({
   await expect(input).toBeFocused();
   await expect(dialog.getByRole('status')).not.toHaveText('正在加载搜索…');
   expect(requests).toBe(1);
+  const scope = dialog.getByRole('group', { name: '搜索范围' });
+  const docs = scope.getByRole('button', { name: '文档', exact: true });
+  await docs.click();
+  await expect(docs).toHaveAttribute('aria-pressed', 'true');
+  await docs.click();
+  await expect(
+    scope.getByRole('button', { name: '全部', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('button', { name: '关闭搜索' }).focus();
   await page.keyboard.press('Shift+Tab');
   expect(

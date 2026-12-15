@@ -246,7 +246,7 @@ for (const width of [320, 1440])
       await expect(
         page.getByRole('region', { name: '配方调优对照 1', exact: true }),
       ).toHaveCount(0);
-      await page.goto('/models?q=glm5.3');
+      await page.goto('/models?q=glm5.3&view=recipes');
       const recipeMeter = page.locator(
         `[data-recipe-id="glm5.3/${id}"] [data-gain-value="195.3"]`,
       );

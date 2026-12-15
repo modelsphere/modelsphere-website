@@ -142,7 +142,7 @@ Docusaurus blog 插件负责文章详情与正文；通过 `blogListComponent` �
 
 功能基线为现有 [Model Catalog](https://modelsphere.github.io/model-catalog/) 及其[源码仓库](https://github.com/modelsphere/model-catalog)。实现前对实际源码和协议建立逐项映射，覆盖模型/配方视图、搜索、家族/引擎/标签/硬件多选/拓扑筛选、排序、卡片与表格、详情、配方历史、配置复制、报告和测试条件。新稿未展示的模型视图、拓扑筛选、历史及详情等属于保留的工程功能补充，不因画面缺少入口而删减。
 
-目录默认 `view=recipes`、`layout=cards`、`sort=improvement-desc`。搜索 `q` 包含配方、模型、容器镜像和硬件字段；首期排序使用明确标为引用的源记录百分比，每条保留负载和测量版本；缺失值置后，最后按稳定 id 排列。该顺序不代表同条件或跨模型绝对性能排名，具体 URL 与字段契约按页面和内容规范。
+目录默认 `view=models`、`layout=cards`、`sort=improvement-desc`。搜索 `q` 包含配方、模型、容器镜像和硬件字段；首期排序使用明确标为引用的源记录百分比，每条保留负载和测量版本；缺失值置后，最后按稳定 id 排列。该顺序不代表同条件或跨模型绝对性能排名，具体 URL 与字段契约按页面和内容规范。
 
 ### 5.1 数据与版本
 

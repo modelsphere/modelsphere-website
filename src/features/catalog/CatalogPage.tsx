@@ -15,6 +15,7 @@ import {
   loadYaml,
   modelHref,
   recipesOf,
+  seriesId,
   reportUrl,
 } from './data';
 import {
@@ -29,15 +30,21 @@ import {
 } from './query';
 import { Icon, RecipeCard, SourceState, Stats } from './components';
 import { useCatalog } from './useCatalog';
-import { variantVendors, vendorLabel } from './hardware';
 import {
   legacyCatalogReportHref,
+  modelRoute,
   modelNavigationState,
   reportHref,
 } from './routes';
-import CatalogSelect from './CatalogSelect';
 import CatalogSort from './CatalogSort';
-import ModelCard, { ModelRecipeList, ModelTuning } from './ModelCard';
+import FamilyFilter from './FamilyFilter';
+import RecipeFilters from './RecipeFilters';
+import ModelCard, {
+  ModelHardware,
+  ModelRecipeList,
+  ModelTuning,
+  RecipeCount,
+} from './ModelCard';
 import styles from './styles.module.css';
 
 export default function CatalogPage() {
@@ -56,16 +63,32 @@ export default function CatalogPage() {
   );
   const f = useMemo(() => facets(c, q.vendor), [c, q.vendor]),
     recipeResult = useMemo(() => queryRecipes(c, q), [c, q]),
-    modelResult = useMemo(() => queryModels(c, q), [c, q]);
+    modelResult = useMemo(
+      () => queryModels(c, q, recipeResult.all),
+      [c, q, recipeResult],
+    );
   const result = q.view === 'models' ? modelResult : recipeResult;
   const all = useMemo(() => recipesOf(c), [c]);
-  const vendorRecipes = useMemo(
-    () =>
-      all.filter(
-        (r) => !q.vendor || variantVendors(r.variant).includes(q.vendor),
-      ),
-    [all, q.vendor],
-  );
+  const familyOptions = useMemo(() => {
+    const entries =
+      q.view === 'models'
+        ? c.models.map((model) => ({
+            family: model.family,
+            id: seriesId(model),
+          }))
+        : all.map((recipe) => ({
+            family: recipe.model.family,
+            id: recipe.key,
+          }));
+    return ['', ...f.family].map((family) => ({
+      family,
+      count: new Set(
+        entries
+          .filter((entry) => !family || entry.family === family)
+          .map((entry) => entry.id),
+      ).size,
+    }));
+  }, [all, c.models, f.family, q.view]);
   const returnTo = localHref(location.pathname) + location.search;
   const legacyReport = browser
     ? legacyCatalogReportHref(location.search)
@@ -139,24 +162,6 @@ export default function CatalogPage() {
   }
   const items = browser ? recipeResult.items : recipeResult.all;
   const modelItems = browser ? modelResult.items : modelResult.all;
-  const select = (
-    key: 'family' | 'engine',
-    label: string,
-    values: string[],
-  ) => (
-    <span className={styles.select}>
-      <CatalogSelect
-        label={label}
-        active={Boolean(q[key])}
-        value={q[key]}
-        onValueChange={(value) => update({ [key]: value })}
-        options={[
-          { value: '', label },
-          ...values.map((value) => ({ value, label: value })),
-        ]}
-      />
-    </span>
-  );
   return (
     <Layout
       title={translate({ id: 'site.34b3cac2a496', message: '模型与调优' })}
@@ -283,23 +288,43 @@ export default function CatalogPage() {
                   </button>
                 </div>
                 <div className={styles.controls}>
-                  <div className={styles.filters}>
-                    {select(
-                      'family',
-                      translate({
-                        id: 'site.10d4914e1a9b',
-                        message: '全部模型家族',
-                      }),
-                      f.family,
-                    )}
-                    {select(
-                      'engine',
-                      translate({
-                        id: 'site.0ebae330da89',
-                        message: '全部推理引擎',
-                      }),
-                      f.engine,
-                    )}
+                  <div
+                    className={styles.hardware}
+                    role="group"
+                    aria-label={translate({
+                      id: 'site.372a79bbe944',
+                      message: '内容视图',
+                    })}
+                  >
+                    <span className={styles.filterLabel}>
+                      {translate({ id: 'catalog.viewLabel', message: '视角' })}
+                    </span>
+                    <div
+                      className={`${styles.viewButtons} ${styles.perspective}`}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={q.view === 'models'}
+                        onClick={() => update({ view: 'models' })}
+                      >
+                        <Icon name="box" />
+                        {translate({
+                          id: 'site.bb15403ee7c7',
+                          message: '模型',
+                        })}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={q.view === 'recipes'}
+                        onClick={() => update({ view: 'recipes' })}
+                      >
+                        <Icon name="code" />
+                        {translate({
+                          id: 'site.c4d6c65764e8',
+                          message: '配方',
+                        })}
+                      </button>
+                    </div>
                   </div>
                   <div className={styles.tools}>
                     <span role="status">
@@ -349,228 +374,27 @@ export default function CatalogPage() {
                     </div>
                   </div>
                 </div>
-                <div className={styles.hardwareFilters}>
-                  <div
-                    className={styles.hardware}
-                    role="group"
-                    aria-label={translate({
-                      id: 'catalog.vendorFilter',
-                      message: '硬件厂商',
-                    })}
-                  >
-                    <span className={styles.filterLabel}>
-                      {translate({ id: 'catalog.vendor', message: '厂商' })}
-                    </span>
-                    <button
-                      type="button"
-                      aria-pressed={!q.vendor}
-                      onClick={() => update({ vendor: '', hardware: [] })}
-                    >
-                      {translate({
-                        id: 'catalog.allVendors',
-                        message: '全部厂商',
-                      })}
-                      <small>{all.length}</small>
-                    </button>
-                    {f.vendor.map((vendor) => (
-                      <button
-                        key={vendor}
-                        type="button"
-                        aria-pressed={q.vendor === vendor}
-                        onClick={() => update({ vendor, hardware: [] })}
-                      >
-                        {translateCopy(vendorLabel(vendor))}
-                        <small>
-                          {
-                            all.filter((r) =>
-                              variantVendors(r.variant).includes(vendor),
-                            ).length
-                          }
-                        </small>
-                      </button>
-                    ))}
-                  </div>
-                  <div
-                    className={styles.hardware}
-                    role="group"
-                    aria-label={translate({
-                      id: 'catalog.hardwareFilter',
-                      message: '硬件型号',
-                    })}
-                  >
-                    <span className={styles.filterLabel}>
-                      {translate({
-                        id: 'catalog.hardwareModel',
-                        message: '型号',
-                      })}
-                    </span>
-                    <button
-                      type="button"
-                      aria-pressed={!q.hardware.length}
-                      onClick={() => update({ hardware: [] })}
-                    >
-                      {translate({
-                        id: 'site.a8b9eb42893a',
-                        message: '全部硬件 ',
-                      })}
-                      <small>{vendorRecipes.length}</small>
-                    </button>
-                    {f.hardware.map((x) => (
-                      <label
-                        key={x}
-                        className={q.hardware.includes(x) ? styles.checked : ''}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={q.hardware.includes(x)}
-                          onChange={() =>
-                            update({
-                              hardware: q.hardware.includes(x)
-                                ? q.hardware.filter((v) => v !== x)
-                                : [...q.hardware, x],
-                            })
-                          }
-                        />
-                        <span>
-                          {x
-                            .replace(/^NVIDIA-/, '')
-                            .replace(/-80GB-HBM3|-SXM6-AC|-SXM4-80GB/g, '')}
-                        </span>
-                        <small>
-                          {
-                            vendorRecipes.filter((r) =>
-                              r.variant.requires.gpuProduct.includes(x),
-                            ).length
-                          }
-                        </small>
-                      </label>
-                    ))}
-                    <button
-                      type="button"
-                      className={styles.reset}
-                      onClick={() => {
-                        setDraft('');
-                        update({ ...initialQuery, dataVersion: q.dataVersion });
-                      }}
-                    >
-                      {translate({
-                        id: 'site.13a431e59b65',
-                        message: '重置筛选',
-                      })}
-                    </button>
-                  </div>
-                </div>
-                <details className={styles.more}>
-                  <summary>
-                    {translate({
-                      id: 'site.6724ef3be3e4',
-                      message: '更多筛选',
-                    })}
-                  </summary>
-                  <div>
-                    <label className={styles.moreSelect}>
-                      <span>
-                        {translate({
-                          id: 'site.ace412e9d655',
-                          message: '配方角色',
-                        })}
-                      </span>
-                      <CatalogSelect
-                        label={translate({
-                          id: 'site.ace412e9d655',
-                          message: '配方角色',
-                        })}
-                        active={Boolean(q.role)}
-                        value={q.role}
-                        onValueChange={(value) => update({ role: value })}
-                        options={[
-                          {
-                            value: '',
-                            label: translate({
-                              id: 'site.2878fe586472',
-                              message: '全部角色',
-                            }),
-                          },
-                          {
-                            value: 'optimized',
-                            label: translate({
-                              id: 'site.0100b669ea31',
-                              message: '有调优记录',
-                            }),
-                          },
-                          {
-                            value: 'baseline',
-                            label: translate({
-                              id: 'site.a7ac587ab52d',
-                              message: '基线',
-                            }),
-                          },
-                          {
-                            value: 'default',
-                            label: translate({
-                              id: 'site.bb88a59baf57',
-                              message: '默认配方',
-                            }),
-                          },
-                          {
-                            value: 'recipe',
-                            label: translate({
-                              id: 'site.ed34d7702f8e',
-                              message: '其他部署配方',
-                            }),
-                          },
-                        ]}
-                      />
-                    </label>
-                    <label className={styles.moreSelect}>
-                      <span>
-                        {translate({
-                          id: 'site.527ecfca8fad',
-                          message: '部署拓扑',
-                        })}
-                      </span>
-                      <CatalogSelect
-                        label={translate({
-                          id: 'site.527ecfca8fad',
-                          message: '部署拓扑',
-                        })}
-                        active={Boolean(q.topology)}
-                        value={q.topology}
-                        onValueChange={(value) => update({ topology: value })}
-                        options={[
-                          {
-                            value: '',
-                            label: translate({
-                              id: 'site.40dcb54875ac',
-                              message: '全部拓扑',
-                            }),
-                          },
-                          {
-                            value: 'single-node',
-                            label: translate({
-                              id: 'site.f8c3f7bee9ee',
-                              message: '单节点',
-                            }),
-                          },
-                          {
-                            value: 'lws',
-                            label: translate({
-                              id: 'site.c5807fa6fafa',
-                              message: '多节点 LWS',
-                            }),
-                          },
-                          {
-                            value: 'pd',
-                            label: translate({
-                              id: 'site.a0dc79c85d61',
-                              message: 'Prefill / Decode 分离',
-                            }),
-                          },
-                        ]}
-                      />
-                    </label>
-                  </div>
-                </details>
+                <RecipeFilters
+                  query={q}
+                  options={f}
+                  recipes={all}
+                  update={update}
+                  onReset={() => {
+                    setDraft('');
+                    update({
+                      ...initialQuery,
+                      view: q.view,
+                      layout: q.layout,
+                      dataVersion: q.dataVersion,
+                    });
+                  }}
+                >
+                  <FamilyFilter
+                    value={q.family}
+                    onChange={(family) => update({ family })}
+                    options={familyOptions}
+                  />
+                </RecipeFilters>
               </form>
               <noscript>
                 <p className={styles.notice}>
@@ -614,8 +438,8 @@ export default function CatalogPage() {
                       <tr>
                         <th>
                           {translate({
-                            id: 'site.4290314679b4',
-                            message: '模型 / 介绍',
+                            id: 'site.c98e118e0a43',
+                            message: '模型',
                           })}
                         </th>
                         <th>
@@ -625,34 +449,41 @@ export default function CatalogPage() {
                           })}
                         </th>
                         <th>
-                          {translate({
-                            id: 'site.c5591decc296',
-                            message: '可用配方',
-                          })}
+                          {modelItems.some((entry) => entry.filters)
+                            ? translate({
+                                id: 'catalog.matchingRecipes',
+                                message: '匹配配方',
+                              })
+                            : translate({
+                                id: 'site.c5591decc296',
+                                message: '可用配方',
+                              })}
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       {modelItems.map((summary) => (
                         <tr
-                          key={summary.model.name}
-                          data-model-id={summary.model.name}
+                          key={seriesId(summary.model)}
+                          data-model-id={seriesId(summary.model)}
                         >
                           <th>
                             <CatalogLink
-                              to={modelHref(summary.model, c.commit, returnTo)}
+                              to={modelRoute(
+                                seriesId(summary.model),
+                                '',
+                                summary.filters,
+                              )}
                               version={c.commit}
                               returnTo={returnTo}
                             >
                               {summary.model.displayName || summary.model.name}
                             </CatalogLink>
-                            <p>
-                              {summary.model.description ||
-                                translate({
-                                  id: 'site.4acb91dda8b7',
-                                  message: '暂无模型说明。',
-                                })}
-                            </p>
+                            <ModelHardware
+                              summary={summary}
+                              version={c.commit}
+                              returnTo={returnTo}
+                            />
                           </th>
                           <td>
                             <ModelTuning
@@ -662,11 +493,16 @@ export default function CatalogPage() {
                             />
                           </td>
                           <td>
-                            <ModelRecipeList
-                              summary={summary}
-                              version={c.commit}
-                              returnTo={returnTo}
-                            />
+                            <details className={styles.recipeDisclosure}>
+                              <summary>
+                                <RecipeCount summary={summary} />
+                              </summary>
+                              <ModelRecipeList
+                                summary={summary}
+                                version={c.commit}
+                                returnTo={returnTo}
+                              />
+                            </details>
                           </td>
                         </tr>
                       ))}
@@ -801,7 +637,7 @@ export default function CatalogPage() {
                   {q.view === 'models'
                     ? modelItems.map((summary) => (
                         <ModelCard
-                          key={summary.model.name}
+                          key={seriesId(summary.model)}
                           summary={summary}
                           version={c.commit}
                           returnTo={returnTo}

@@ -290,7 +290,7 @@ function SearchDialog({
               key={value}
               aria-pressed={scope === value}
               onClick={() => {
-                setScope(value);
+                setScope(scope === value ? 'all' : value);
                 setLimit(20);
               }}
             >

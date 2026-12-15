@@ -15,7 +15,7 @@ for (const width of [390, 1440]) {
     );
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/models?q=mimo-v2.5');
+    await page.goto('/models?q=mimo-v2.5&view=recipes');
     await expect(page.locator('main')).toHaveAttribute(
       'data-catalog-status',
       'live',

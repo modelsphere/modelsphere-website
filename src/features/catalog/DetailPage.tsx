@@ -14,7 +14,9 @@ import {
   loadHistory,
   loadYaml,
   modelHref,
+  modelGroups,
   recipesOf,
+  seriesId,
   type History,
 } from './data';
 import { CopyButton, RecipeCard, SourceState } from './components';
@@ -36,7 +38,16 @@ import { availableReportTunings } from './report';
 import CatalogLink from './CatalogLink';
 import CatalogSelect from './CatalogSelect';
 import CatalogSort from './CatalogSort';
-import { compare, initialQuery, parseSort } from './query';
+import {
+  activeCatalog,
+  compare,
+  initialQuery,
+  matchesRecipe,
+  parseQuery,
+  facets,
+  type Query,
+} from './query';
+import RecipeFilters from './RecipeFilters';
 import RecipeOverview from './RecipeOverview';
 import styles from './styles.module.css';
 
@@ -83,21 +94,62 @@ function DetailContent({ kind }: { kind: 'model' | 'recipe' }) {
     params.get('dataVersion') ?? navigation.catalogDataVersion;
   const state = useCatalog(dataVersion),
     c = state.catalog;
-  const sort = parseSort(params.get('sort'));
+  const { model, recipes, seriesCatalog } = useMemo(() => {
+    const owner = c.models.find((m) => m.name === modelId);
+    // A recipe URL always addresses its original model, never a sibling
+    // with the same variant ID. Model pages include the full active series.
+    if (kind === 'recipe')
+      return {
+        model: owner,
+        seriesCatalog: undefined,
+        recipes: owner ? recipesOf({ models: [owner] }) : [],
+      };
+    const id = owner ? seriesId(owner) : modelId;
+    const group = modelGroups(activeCatalog(c).models).find((g) => g.id === id);
+    return {
+      model: group?.model,
+      seriesCatalog: {
+        ...c,
+        models: group?.members ?? [],
+        count: group?.members.length ?? 0,
+      },
+      recipes: group ? recipesOf({ models: group.members }) : [],
+    };
+  }, [c, kind, modelId]);
+  const query = useMemo(
+    () =>
+      seriesCatalog && browser
+        ? parseQuery(location.search, seriesCatalog)
+        : initialQuery,
+    [browser, location.search, seriesCatalog],
+  );
+  const { sort } = query;
+  const options = useMemo(
+    () => seriesCatalog && facets(seriesCatalog, query.vendor),
+    [seriesCatalog, query.vendor],
+  );
+  function modelPath(patch: Partial<Query> = {}) {
+    const next = { ...query, ...patch };
+    return modelRoute(modelId, params.get('dataVersion') ?? '', {
+      ...next,
+      sort: next.sort === initialQuery.sort ? '' : next.sort,
+    });
+  }
   const recipeParams = new URLSearchParams(location.search);
   recipeParams.delete('returnTo');
   if (recipeParams.get('dataVersion') === state.currentCommit)
     recipeParams.delete('dataVersion');
   if (location.hash === '#benchmark') recipeParams.set('tab', 'performance');
+  // Keep live-only filters while loading, then normalize legacy links even
+  // when the requested snapshot is unavailable.
+  const waitingForCatalog =
+    kind === 'model' &&
+    (state.status === 'baseline' || state.status === 'loading');
   const shortRoute =
-    !browser || !modelId
+    !browser || !modelId || waitingForCatalog
       ? null
       : kind === 'model'
-        ? modelRoute(
-            modelId,
-            params.get('dataVersion') ?? '',
-            sort === initialQuery.sort ? '' : sort,
-          )
+        ? modelPath()
         : recipeId
           ? recipeRoute(modelId, recipeId, recipeParams.toString())
           : null;
@@ -130,15 +182,24 @@ function DetailContent({ kind }: { kind: 'model' | 'recipe' }) {
   useEffect(() => {
     if (activeTab === 'performance') setOpenedPerformance(true);
   }, [activeTab]);
-  const model = c.models.find((m) => m.name === modelId),
-    recipes = useMemo(
-      () => recipesOf(c).filter((r) => r.model.name === modelId),
-      [c, modelId],
-    );
-  const recipe = recipes.find((r) => r.variant.id === recipeId);
+  const recipe =
+    kind === 'recipe'
+      ? recipes.find((r) => r.variant.id === recipeId)
+      : undefined;
   const sortedRecipes = useMemo(
-    () => [...recipes].sort((a, b) => compare(a, b, sort)),
-    [recipes, sort],
+    () =>
+      recipes
+        .filter((recipe) => matchesRecipe(recipe, query))
+        .sort((a, b) => {
+          if (sort === 'name-asc' || sort === 'name-desc') {
+            const order =
+              a.variant.id.localeCompare(b.variant.id) ||
+              a.key.localeCompare(b.key);
+            return sort === 'name-desc' ? -order : order;
+          }
+          return compare(a, b, sort);
+        }),
+    [recipes, sort, query],
   );
   const [revisions, setRevisions] = useState<History | null>(null),
     [historyError, setHistoryError] = useState(''),
@@ -241,16 +302,11 @@ function DetailContent({ kind }: { kind: 'model' | 'recipe' }) {
       modelNavigationState(dataVersion, returnTo),
     );
   }
-  function chooseSort(value: string) {
-    if (value === sort) return;
+  function changeModelFilters(patch: Partial<Query>) {
+    const path = modelPath(patch);
+    if (path === shortRoute) return;
     history.push(
-      siteHref(
-        modelRoute(
-          modelId,
-          params.get('dataVersion') ?? '',
-          value === initialQuery.sort ? '' : value,
-        ),
-      ) + location.hash,
+      siteHref(path) + location.hash,
       modelNavigationState(dataVersion, returnTo),
     );
   }
@@ -508,23 +564,45 @@ function DetailContent({ kind }: { kind: 'model' | 'recipe' }) {
                             message: '可用部署配方 ·',
                           })}{' '}
                           <span className={styles.sectionCount}>
-                            {recipes.length}
+                            {sortedRecipes.length}
                           </span>
                         </h2>
                         <span className={styles.select}>
                           <CatalogSort
                             value={sort}
-                            onValueChange={chooseSort}
+                            onValueChange={(value) =>
+                              changeModelFilters({ sort: value })
+                            }
                             context="model-recipes"
                           />
                         </span>
                       </div>
-                      <div className={styles.grid}>
+                      {options && (
+                        <RecipeFilters
+                          detail
+                          query={query}
+                          options={options}
+                          recipes={recipes}
+                          update={changeModelFilters}
+                          onReset={() =>
+                            changeModelFilters({ ...initialQuery, sort })
+                          }
+                        />
+                      )}
+                      {recipes.length > 0 && !sortedRecipes.length && (
+                        <p className={styles.empty} role="status">
+                          {translate({
+                            id: 'site.04069b9f5e16',
+                            message: '未找到匹配内容',
+                          })}
+                        </p>
+                      )}
+                      <div className={`${styles.catalog} ${styles.grid}`}>
                         {sortedRecipes.map((r) => (
                           <RecipeCard
                             key={r.key}
                             r={r}
-                            context="model"
+                            headingAs="h3"
                             version={c.commit}
                             returnTo={returnTo}
                             copy={() => loadYaml(r.variant)}

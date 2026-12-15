@@ -15,6 +15,14 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
+async function selectFamily(page: Page, family: string) {
+  const row = page.getByRole('group', { name: '模型家族' });
+  const button = row.locator(`button[value="${family}"]`);
+  const expand = row.getByRole('button', { name: '展开' });
+  if (!(await button.isVisible())) await expand.click();
+  await button.click();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.route(
     'https://modelsphere.github.io/model-catalog/**',
@@ -83,13 +91,13 @@ for (const width of [390, 1440])
         'live',
       );
     }
-    await openCatalog(`/models?q=${m.name}&hidedep=0`);
+    await openCatalog(`/models?q=${m.name}&view=recipes&hidedep=0`);
     await expect(page.locator('[data-recipe-id]')).toHaveCount(1);
     await expect(
       page.locator(`[data-recipe-id="${m.name}/${variant.id}"]`),
     ).toHaveCount(0);
     const statistics = page.getByRole('region', { name: '目录统计' });
-    await expect(statistics.locator('strong').nth(0)).toHaveText('27');
+    await expect(statistics.locator('strong').nth(0)).toHaveText('26');
     await expect(statistics.locator('strong').nth(1)).toHaveText(
       String(72 - retiredModel.variants.length - 1),
     );
@@ -109,9 +117,150 @@ for (const width of [390, 1440])
     await openCatalog(`/models?q=${m.name}&view=models&layout=table&hidedep=0`);
     await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
     await expect(page.getByRole('table')).not.toContainText(variant.id);
-    await openCatalog(`/models?q=${retiredModel.name}&hidedep=0`);
+    await openCatalog(`/models?q=${retiredModel.name}&view=recipes&hidedep=0`);
     await expect(page.locator('[data-recipe-id]')).toHaveCount(0);
   });
+
+for (const width of [320, 1440]) {
+  test(`collapsed more filters show only active choices at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/models');
+    const form = page.getByRole('search');
+    const summary = form.locator('summary');
+    const toggle = summary.getByText('更多筛选', { exact: true });
+    const values = summary.locator('strong:visible');
+    await expect(summary).toHaveText('更多筛选');
+    await toggle.click();
+    await choose(page, '推理引擎', 'sglang');
+    await expect(values).toHaveCount(0);
+    await toggle.click();
+    await expect(values).toHaveText(['sglang']);
+    await expect(summary).toContainText('推理引擎 sglang');
+    await toggle.click();
+    await choose(page, '配方', '基线');
+    await choose(page, '部署拓扑', '单节点');
+    await toggle.click();
+    await expect(values).toHaveText(['sglang', '基线', '单节点']);
+    await page.reload();
+    await expect(values).toHaveText(['sglang', '基线', '单节点']);
+    await expect(form.getByRole('combobox')).toHaveCount(1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    ).toBe(true);
+    await summary
+      .locator('..')
+      .locator('..')
+      .screenshot({ path: info.outputPath('more-filters.png') });
+    await toggle.click();
+    await expect(values).toHaveCount(0);
+    await choose(page, '配方', '全部配方');
+    await toggle.click();
+    await expect(values).toHaveText(['sglang', '单节点']);
+    await form.getByRole('button', { name: '重置筛选' }).click();
+    await expect(summary).toHaveText('更多筛选');
+    await page.goBack();
+    await expect(values).toHaveText(['sglang', '单节点']);
+    await page.goto(
+      '/en/models?engine=sglang&role=baseline&topology=single-node',
+    );
+    await expect(values).toHaveText(['sglang', 'Baseline', 'Single node']);
+  });
+}
+
+for (const path of [
+  '/models',
+  '/models?view=recipes',
+  '/model?id=glm-5.3-flash',
+]) {
+  test(`clicking an active filter removes only that value on ${path}`, async ({
+    page,
+  }) => {
+    const params = new URLSearchParams(
+      'family=glm&vendor=nvidia&engine=sglang&role=baseline&hardware=NVIDIA-H100-80GB-HBM3&hardware=NVIDIA-B300-SXM6-AC',
+    );
+    await page.goto(path + (path.includes('?') ? '&' : '?') + params);
+    const filters = page.getByRole('group', { name: '硬件型号' });
+    const h100 = filters.getByRole('checkbox', { name: /H100/ });
+    const b300 = filters.getByRole('checkbox', { name: /B300/ });
+    await expect(h100).toBeChecked();
+    await expect(b300).toBeChecked();
+    await filters.getByText('H100', { exact: true }).click();
+    await expect(h100).not.toBeChecked();
+    await expect(b300).toBeChecked();
+    await page
+      .getByRole('group', { name: '硬件厂商' })
+      .getByRole('button', { name: /英伟达/ })
+      .click();
+    await expect(page).not.toHaveURL(/vendor=/);
+    await expect(b300).toBeChecked();
+    await page
+      .getByRole('button', { name: '移除筛选 推理引擎 sglang' })
+      .click();
+    await expect(page).not.toHaveURL(/engine=/);
+    await expect(page).toHaveURL(/role=baseline/);
+    await expect(
+      page.locator('details:has(summary strong)'),
+    ).not.toHaveAttribute('open', '');
+    await page
+      .getByRole('button', { name: '移除筛选 配方 基线' })
+      .press('Enter');
+    await expect(page).not.toHaveURL(/role=/);
+    await expect(b300).toBeChecked();
+    await b300.press('Space');
+    await expect(page).not.toHaveURL(/hardware=/);
+    await expect(
+      filters.getByRole('button', { name: /全部硬件/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/family=glm/);
+    if (path.startsWith('/model?'))
+      await page.getByRole('button', { name: '移除筛选 模型家族 glm' }).click();
+    else await selectFamily(page, 'glm');
+    await expect(page).toHaveURL(path);
+    await page.goBack();
+    await expect(page).toHaveURL(/family=glm/);
+  });
+}
+
+test('family choices collapse to one row and keep the selected family visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 950 });
+  await page.goto('/models');
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-catalog-status',
+    'live',
+  );
+  const row = page.getByRole('group', { name: '模型家族' });
+  const toggle = row.locator('button[aria-expanded]');
+  const qwen = row.getByRole('button', { name: /^qwen/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(qwen).toBeHidden();
+  await expect(row.getByRole('button', { name: /^全部家族/ })).toContainText(
+    '27',
+  );
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await qwen.click();
+  await expect(page).toHaveURL(/family=qwen/);
+  await toggle.click();
+  await expect(qwen).toHaveAttribute('aria-pressed', 'true');
+  await expect(row).toHaveCSS('height', '44px');
+  await page.reload();
+  await expect(qwen).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await expect(row).toHaveCSS('height', '32px');
+  await expect(qwen).toBeVisible();
+  await page.getByRole('button', { name: '重置筛选' }).click();
+  await expect(page).toHaveURL('/models');
+  await expect(row.getByRole('button', { name: /^全部家族/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
 
 test('source-backed list, dynamic filters, shareable queries, model/table views and history navigation', async ({
   page,
@@ -119,6 +268,13 @@ test('source-backed list, dynamic filters, shareable queries, model/table views 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/models');
+  await expect(
+    page.getByRole('button', { name: '模型', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-model-id]')).toHaveCount(12);
+  await page.getByRole('button', { name: '配方', exact: true }).click();
+  await expect(page).toHaveURL('/models?view=recipes');
+  await page.reload();
   await expect(page.locator('main')).toHaveAttribute(
     'data-catalog-status',
     'live',
@@ -136,7 +292,7 @@ test('source-backed list, dynamic filters, shareable queries, model/table views 
   const pairs = statistics.locator(':scope > div').nth(2);
   await expect(pairs).toContainText('OPTIMIZED PAIRS');
   await expect(pairs.locator('strong')).toHaveText('23');
-  await expect(pairs).toContainText('覆盖 79% 模型');
+  await expect(pairs).toContainText('覆盖 81% 模型');
   const median = statistics.locator(':scope > div').nth(3);
   await expect(median).toContainText('MEDIAN IMPROVEMENT');
   await expect(median.locator('strong')).toHaveText('+32.4%');
@@ -167,8 +323,12 @@ test('source-backed list, dynamic filters, shareable queries, model/table views 
   await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
   await page.getByRole('button', { name: '表格视图' }).click();
   await expect(page.getByRole('table')).toBeVisible();
-  await page.goto('/models?q=mimo-v2.5&view=models&layout=table');
+  await page.getByRole('button', { name: '模型', exact: true }).click();
+  await expect(page).toHaveURL(/q=mimo-v2.5&layout=table/);
   await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('tr[data-model-id] [data-gain-value]')).toHaveText(
+    '8 卡归一化总吞吐量+119.9%',
+  );
   await page.reload();
   await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
   expect(errors).toEqual([]);
@@ -176,7 +336,7 @@ test('source-backed list, dynamic filters, shareable queries, model/table views 
 test('vendor and chip filters narrow recipes, survive reload and history, and reset together', async ({
   page,
 }) => {
-  await page.goto('/models');
+  await page.goto('/models?view=recipes');
   const vendors = page.getByRole('group', { name: '硬件厂商' });
   const chips = page.getByRole('group', { name: '硬件型号' });
   await chips.getByRole('checkbox', { name: /H100/ }).check();
@@ -191,17 +351,17 @@ test('vendor and chip filters narrow recipes, survive reload and history, and re
     vendors.getByRole('button', { name: /^华为昇腾/ }),
   ).toHaveAttribute('aria-pressed', 'true');
   await expect(chips.getByRole('checkbox')).toBeChecked();
-  const modelView = new URL(page.url());
-  modelView.searchParams.set('view', 'models');
-  await page.goto(modelView.href);
+  await page.getByRole('button', { name: '模型', exact: true }).click();
   await expect(page.locator('[data-model-id]')).toHaveCount(1);
   await vendors.getByRole('button', { name: /^英伟达 NVIDIA/ }).click();
   await expect(chips.getByRole('checkbox', { name: /H100/ })).toBeVisible();
   await expect(chips.getByRole('checkbox', { name: /Ascend/ })).toHaveCount(0);
   await page.goBack();
   await expect(chips.getByRole('checkbox', { name: /Ascend/ })).toBeChecked();
-  await chips.getByRole('button', { name: '重置筛选' }).click();
+  await page.getByRole('button', { name: '重置筛选' }).click();
   await expect(page).toHaveURL(/\/models$/);
+  await page.getByRole('button', { name: '配方', exact: true }).click();
+  await expect(page).toHaveURL(/\/models\?view=recipes$/);
   await expect(
     vendors.getByRole('button', { name: /^全部厂商/ }),
   ).toHaveAttribute('aria-pressed', 'true');
@@ -226,7 +386,7 @@ for (const width of [390, 1440])
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    const catalog = '/models?q=mimo-v2.5';
+    const catalog = '/models?q=mimo-v2.5&view=recipes';
     const recipeHref = `/recipe?model=${m.name}&id=${variant.id}`;
     await page.goto(catalog);
     await expect(page.locator('main')).toHaveAttribute(
@@ -288,6 +448,105 @@ for (const width of [390, 1440])
     ).toBeVisible();
   });
 
+for (const view of ['models', 'recipes']) {
+  test(`${view} reserve two summary lines and reveal only clipped text after 300ms`, async ({
+    page,
+  }) => {
+    const data = structuredClone(parseCatalog(baseline));
+    const model = data.models.find((item) => item.name === m.name)!;
+    const description = 'Long recipe description with deployment details. '
+      .repeat(6)
+      .trim();
+    const workload =
+      '50k + 1.5k, ' +
+      'each configuration at its own seat limit, '.repeat(7).trim();
+    model.variants.find((item) => item.id === variant.id)!.description =
+      description;
+    model.variants.find((item) => item.id !== variant.id)!.description =
+      'Short.';
+    model.tuning[0].workloads = [{ name: workload, uplift: 120 }];
+    await page.route('**/index-v2.json', (route) =>
+      route.fulfill({ json: data }),
+    );
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await page.goto(`/models?view=${view}&q=mimo-v2.5`);
+    await expect(page.locator('main')).toHaveAttribute(
+      'data-catalog-status',
+      'live',
+    );
+    await page.evaluate(() => document.fonts.ready);
+    const card = page.locator(
+      view === 'models'
+        ? '[data-model-id="mimo-v2.5"]'
+        : `[data-recipe-id="${m.name}/${variant.id}"]`,
+    );
+    const summary = card.locator(
+      `[data-card-summary="${view === 'models' ? 'measurement' : 'description'}"]`,
+    );
+    const link = summary.getByRole('link');
+    const tooltip = summary.getByRole('tooltip');
+    await expect(link).toBeVisible();
+    const expected =
+      view === 'models' ? workload + ' tokens · 测于 v1.0.0' : description;
+    await expect(link).toHaveText(expected);
+    await expect(link).toHaveAttribute(
+      'href',
+      view === 'models'
+        ? '/model?id=mimo-v2.5'
+        : `/recipe?model=${m.name}&id=${variant.id}`,
+    );
+    const dimensions = await page
+      .locator('[data-card-summary]')
+      .evaluateAll((items) =>
+        items.map((node) => {
+          const text = node.querySelector('span')!;
+          return {
+            lines:
+              node.getBoundingClientRect().height /
+              parseFloat(getComputedStyle(text).lineHeight),
+            clamp: getComputedStyle(text).webkitLineClamp,
+            clipped: text.scrollHeight > text.clientHeight,
+          };
+        }),
+      );
+    for (const size of dimensions) {
+      expect(size.lines).toBeCloseTo(2, 1);
+      expect(size.clamp).toBe('2');
+    }
+    expect(dimensions.filter((size) => size.clipped)).toHaveLength(
+      view === 'models' ? 1 : 2,
+    );
+    await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+    await link.hover();
+    await page.clock.runFor(299);
+    await expect(tooltip).toHaveCount(0);
+    await page.clock.runFor(1);
+    await expect(tooltip).toHaveText(expected);
+    await page.keyboard.press('Escape');
+    await expect(tooltip).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await link.hover();
+    await page.clock.runFor(150);
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(350);
+    await expect(tooltip).toHaveCount(0);
+    if (view === 'recipes') {
+      const short = page
+        .locator('[data-card-summary="description"]')
+        .filter({ hasText: 'Short.' });
+      await short.hover({ force: true });
+      await page.clock.runFor(350);
+      await expect(short.getByRole('tooltip')).toHaveCount(0);
+    }
+    await link.focus();
+    await expect(tooltip).toHaveText(expected);
+    await link.blur();
+    await expect(tooltip).toHaveCount(0);
+  });
+}
+
 for (const width of [320, 390, 768, 1280, 1440])
   for (const colorScheme of ['light', 'dark'] as const)
     test(`distinct model and recipe cards at ${width}px in ${colorScheme}`, async ({
@@ -295,7 +554,7 @@ for (const width of [320, 390, 768, 1280, 1440])
     }, info) => {
       await page.setViewportSize({ width, height: 1000 });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      await page.goto('/models?q=mimo-v2.5');
+      await page.goto('/models?q=mimo-v2.5&view=recipes');
       const recipe = page.locator(`[data-recipe-id="${m.name}/${variant.id}"]`);
       const title = recipe
         .getByRole('heading', { level: 2 })
@@ -309,13 +568,15 @@ for (const width of [320, 390, 768, 1280, 1440])
       await expect(recipeLink).toHaveText(variant.id);
       const hardware = recipe.locator('[data-recipe-hardware]');
       await expect(hardware).toContainText('8 × H100');
-      const sizes = await Promise.all(
-        [title, recipeLink, hardware].map((element) =>
-          element.evaluate((node) =>
-            parseFloat(getComputedStyle(node).fontSize),
+      const cardSizes = () =>
+        Promise.all(
+          [recipe.getByRole('heading'), recipeLink, hardware].map((element) =>
+            element.evaluate((node) =>
+              parseFloat(getComputedStyle(node).fontSize),
+            ),
           ),
-        ),
-      );
+        );
+      const sizes = await cardSizes();
       expect(sizes[0]).toBeGreaterThan(sizes[1]);
       expect(sizes[2]).toBeLessThanOrEqual(sizes[1]);
       expect((await hardware.boundingBox())!.y).toBeGreaterThan(
@@ -349,11 +610,21 @@ for (const width of [320, 390, 768, 1280, 1440])
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
         m.displayName!,
       );
-      await expect(
-        page
-          .getByRole('heading', { level: 3 })
-          .getByRole('link', { name: variant.id, exact: true }),
-      ).toHaveAttribute('href', /\/recipe\?/);
+      const detailTitle = recipe
+        .getByRole('heading', { level: 3 })
+        .getByRole('link', { name: m.displayName!, exact: true });
+      const href = recipeUrl.pathname + recipeUrl.search;
+      await expect(detailTitle).toHaveAttribute('href', href);
+      await expect(recipeLink).toHaveText(variant.id);
+      await expect(recipeLink).toHaveAttribute('href', href);
+      await expect(hardware).toContainText('8 × H100');
+      expect(await cardSizes()).toEqual(sizes);
+      expect((await hardware.boundingBox())!.y).toBeGreaterThan(
+        (await detailTitle.boundingBox())!.y,
+      );
+      expect((await recipeLink.boundingBox())!.y).toBeGreaterThan(
+        (await hardware.boundingBox())!.y,
+      );
 
       const catalog = '/models?q=glm-5.3-flash&view=models';
       await page.goto(catalog);
@@ -366,32 +637,52 @@ for (const width of [320, 390, 768, 1280, 1440])
         model.displayName!,
       );
       expect((await card.boundingBox())!.width).toBeCloseTo(recipeWidth, 0);
-      await expect(card).toContainText(model.description!);
-      await expect(card).toContainText('调优配方最佳提升+12.5%');
+      await expect(card).toContainText('适配硬件 2');
+      await expect(card).toContainText('sglang · B300 × 8');
       await expect(
-        card
-          .getByRole('definition')
-          .filter({ hasText: 'sglang-tp8-b300-baseline@' }),
-      ).toHaveCount(1);
+        card.getByRole('heading', { level: 3, name: '调优最佳提升' }),
+      ).toBeVisible();
+      await expect(card.locator('[data-gain-value]')).toHaveText(
+        '8 卡归一化总吞吐量+12.5%',
+      );
+      await expect(
+        card.getByRole('link', {
+          name: 'sglang-tp8-b300-optimized',
+          exact: true,
+        }),
+      ).toHaveAttribute(
+        'href',
+        /model=glm-5.3-flash&id=sglang-tp8-b300-optimized&version=1.0.1/,
+      );
       await expect(
         card.getByText(`可用配方 ${model.variants.length}`, { exact: true }),
       ).toBeVisible();
       const count = card.getByText(`可用配方 ${model.variants.length}`, {
         exact: true,
       });
-      const centers = await count.evaluate((element) => {
-        const middle = (node: Element) => {
-          const box = node.getBoundingClientRect();
-          return box.top + box.height / 2;
-        };
-        return {
-          label: middle(element.querySelector('span')!),
-          number: middle(element.querySelector('strong')!),
-          family: middle(element.closest('article')!.querySelector('p')!),
-        };
-      });
-      expect(Math.abs(centers.label - centers.number)).toBeLessThanOrEqual(1);
-      expect(Math.abs(centers.label - centers.family)).toBeLessThanOrEqual(1);
+      const hardwareCount = card.getByText('适配硬件 2', { exact: true });
+      const metrics = await Promise.all(
+        [hardwareCount, count].map((item) =>
+          item.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const number = getComputedStyle(element.querySelector('strong')!);
+            return {
+              left: box.left,
+              right: box.right,
+              center: box.top + box.height / 2,
+              color: number.color,
+              size: number.fontSize,
+            };
+          }),
+        ),
+      );
+      const [hardwareMetric, recipeMetric] = metrics;
+      expect(hardwareMetric.right).toBeLessThan(recipeMetric.left);
+      expect(
+        Math.abs(hardwareMetric.center - recipeMetric.center),
+      ).toBeLessThanOrEqual(1);
+      expect(hardwareMetric.color).toBe(recipeMetric.color);
+      expect(hardwareMetric.size).toBe(recipeMetric.size);
       const countStyle = await count.evaluate((element) => {
         const label = getComputedStyle(element);
         const number = getComputedStyle(element.querySelector('strong')!);
@@ -404,6 +695,7 @@ for (const width of [320, 390, 768, 1280, 1440])
         };
       });
       expect(countStyle.labelSize).toBeGreaterThanOrEqual(12);
+      expect(hardwareMetric.color).not.toBe(countStyle.color);
       expect(countStyle.labelSize).toBeLessThanOrEqual(14);
       expect(countStyle.numberSize).toBeGreaterThan(countStyle.labelSize);
       expect(countStyle.numberSize).toBeLessThan(
@@ -435,23 +727,25 @@ for (const width of [320, 390, 768, 1280, 1440])
         4.5,
       );
       await expect(
-        page.getByRole('combobox', { name: '内容视图', exact: true }),
-      ).toHaveCount(0);
+        page.getByRole('button', { name: '模型', exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
       await expect(
         page.getByRole('combobox', { name: '全部技术标签', exact: true }),
       ).toHaveCount(0);
-      const family = page.getByRole('combobox', {
-        name: '全部模型家族',
-        exact: true,
-      });
-      const [familyBox, engineBox] = await Promise.all([
-        family.boundingBox(),
-        page
-          .getByRole('combobox', { name: '全部推理引擎', exact: true })
-          .boundingBox(),
-      ]);
-      expect(familyBox).not.toBeNull();
-      expect(engineBox).not.toBeNull();
+      const family = page.getByRole('group', { name: '模型家族' });
+      const familyBox = (await family.boundingBox())!;
+      const products = (await page
+        .getByRole('group', { name: '硬件型号' })
+        .boundingBox())!;
+      expect(familyBox.y).toBeGreaterThan(products.y + products.height);
+      const viewGroup = page.getByRole('group', { name: '内容视图' });
+      await expect(viewGroup.getByText('视角', { exact: true })).toBeVisible();
+      const perspective = (await viewGroup.boundingBox())!;
+      const vendors = (await page
+        .getByRole('group', { name: '硬件厂商' })
+        .boundingBox())!;
+      expect(perspective.x).toBeCloseTo(familyBox.x, 0);
+      expect(vendors.y).toBeGreaterThan(perspective.y + perspective.height);
       const hardwareHeight = (await page
         .getByRole('button', { name: /^全部硬件/ })
         .boundingBox())!.height;
@@ -468,20 +762,22 @@ for (const width of [320, 390, 768, 1280, 1440])
           (element) => element.parentElement!.getBoundingClientRect().height,
         );
       expect(viewToggleHeight).toBe(hardwareHeight);
-      for (const name of ['全部模型家族', '全部推理引擎', '排序方式']) {
-        const box = await page
-          .getByRole('combobox', { name, exact: true })
-          .boundingBox();
-        expect(box!.height).toBeCloseTo(hardwareHeight, 0);
+      expect(familyBox.height).toBeCloseTo(hardwareHeight, 0);
+      const form = page.getByRole('search');
+      await expect(form.getByRole('combobox')).toHaveCount(1);
+      const sort = (await form
+        .getByRole('combobox', { name: '排序方式' })
+        .boundingBox())!;
+      expect(sort.height).toBeCloseTo(hardwareHeight, 0);
+      if (width >= 768) {
+        const total = (await form.getByRole('status').boundingBox())!;
+        expect(sort.y).toBeCloseTo(perspective.y, 0);
+        expect(total.y + total.height / 2).toBeCloseTo(
+          perspective.y + perspective.height / 2,
+          0,
+        );
+        expect(total.x).toBeGreaterThan(perspective.x + perspective.width);
       }
-      if (width < 768) expect(familyBox!.y).toBeLessThan(engineBox!.y);
-      else {
-        expect(familyBox!.x).toBeLessThan(engineBox!.x);
-        expect(familyBox!.y).toBeCloseTo(engineBox!.y, 0);
-      }
-      await expect(
-        page.getByRole('search').getByRole('combobox').first(),
-      ).toHaveAccessibleName('全部模型家族');
       await expect(card.getByRole('list')).toHaveCount(0);
       await expect(
         card.getByRole('link', {
@@ -516,9 +812,7 @@ for (const width of [320, 390, 768, 1280, 1440])
         model.variants.length,
       );
       for (const v of model.variants) {
-        const link = recipes
-          .getByRole('heading', { level: 3 })
-          .getByRole('link', { name: v.id, exact: true });
+        const link = recipes.getByRole('link', { name: v.id, exact: true });
         const url = new URL(
           (await link.getAttribute('href'))!,
           'http://localhost',
@@ -533,6 +827,309 @@ for (const width of [320, 390, 768, 1280, 1440])
       await expect(page).toHaveURL(catalog);
       await expect(card).toBeVisible();
     });
+
+for (const filtered of [false, true])
+  test(`best recipe shortcut opens the measured version independently (filtered=${filtered})`, async ({
+    page,
+  }) => {
+    await page.goto(
+      '/models?q=glm-5.3-flash' +
+        (filtered ? '&hardware=NVIDIA-H100-80GB-HBM3' : ''),
+    );
+    const card = page.locator('article[data-model-id="glm-5.3-flash"]');
+    await expect(card).toContainText(
+      filtered ? 'sglang · H100 × 8' : 'sglang · B300 × 8',
+    );
+    const id = filtered
+      ? 'sglang-tp8-h100-optimized'
+      : 'sglang-tp8-b300-optimized';
+    const recipe = card.getByRole('link', { name: id, exact: true });
+    const shortcut = card.getByRole('link', {
+      name: '查看该配方详情',
+      exact: true,
+    });
+    const action = card.getByRole('link', {
+      name: filtered ? '查看匹配配方' : '查看该模型所有配方',
+      exact: true,
+    });
+    await expect(recipe).toHaveAttribute('href', /&version=/);
+    const href = (await recipe.getAttribute('href'))!;
+    await expect(shortcut).toHaveAttribute('href', href);
+    const idle = await action.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    await action.hover();
+    await expect(action.locator('svg')).not.toHaveCSS('transform', 'none');
+    await expect(action).not.toHaveCSS('background-color', idle);
+    await shortcut.hover();
+    const tip = card.getByRole('tooltip').filter({ hasText: '查看该配方详情' });
+    await expect(tip).toBeVisible();
+    await expect(action).toHaveCSS('background-color', idle);
+    await expect(action.locator('svg')).toHaveCSS('transform', 'none');
+    await page.mouse.move(1, 1);
+    await shortcut.focus();
+    await expect(tip).toBeVisible();
+    await expect(action).toHaveCSS('background-color', idle);
+    await shortcut.press('Escape');
+    await expect(tip).toBeHidden();
+    await shortcut.click();
+    await expect(page).toHaveURL(href);
+    await expect(
+      page.getByRole('tab', { name: '部署配置', selected: true }),
+    ).toBeVisible();
+  });
+
+test('both card actions animate on keyboard focus and respect reduced motion', async ({
+  page,
+}) => {
+  for (const view of ['models', 'recipes']) {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/models?q=mimo-v2.5&view=' + view);
+    const action = page
+      .locator('article')
+      .getByRole('link', {
+        name: view === 'models' ? '查看该模型所有配方' : '查看配方',
+        exact: true,
+      })
+      .first();
+    const arrow = action.locator('svg');
+    await expect(arrow).toHaveCSS('transform', 'none');
+    await action.focus();
+    await expect(arrow).toHaveCSS('opacity', '1');
+    await expect(arrow).not.toHaveCSS('transform', 'none');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(arrow).toHaveCSS('transform', 'none');
+  }
+});
+
+test('model hardware tags open matching recipes and keep the filter through sorting and history', async ({
+  page,
+}) => {
+  const list = '/models?q=glm-5.3-flash&view=models';
+  await page.goto(list);
+  const card = page.locator('[data-model-id="glm-5.3-flash"]');
+  const tag = card.getByRole('link', { name: 'H100', exact: true });
+  const href = '/model?id=glm-5.3-flash&hardware=NVIDIA-H100-80GB-HBM3';
+  await expect(tag).toHaveAttribute('href', href);
+  const width = (await tag.boundingBox())!.width;
+  const background = await tag.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
+  await tag.hover();
+  await expect(card.getByRole('tooltip')).toHaveText('查看对应配方');
+  await expect
+    .poll(async () => (await tag.boundingBox())!.width)
+    .toBeGreaterThan(width);
+  await expect(tag).not.toHaveCSS('background-color', background);
+  await tag.focus();
+  await tag.press('Escape');
+  await expect(card.getByRole('tooltip')).toHaveCount(0);
+  await tag.click();
+  await expect(page).toHaveURL(href);
+  const filters = page.getByRole('group', { name: '硬件型号' });
+  const h100 = filters.getByRole('checkbox', { name: /H100/ });
+  await expect(h100).toBeChecked();
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
+  await expect(page.locator('[data-recipe-id*="-h100-"]')).toHaveCount(2);
+  await page.goBack();
+  await expect(page).toHaveURL(list);
+  await page.goForward();
+  await choose(page, '排序方式', '按配方名称 A–Z');
+  await page.reload();
+  await expect(h100).toBeChecked();
+  await expect(page.getByRole('combobox', { name: '排序方式' })).toHaveText(
+    '按配方名称 A–Z',
+  );
+  await filters.getByRole('checkbox', { name: /B300/ }).check();
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(4);
+  await expect(h100).toBeChecked();
+  await h100.uncheck();
+  await expect(page.locator('[data-recipe-id*="-b300-"]')).toHaveCount(2);
+  await expect(
+    page.getByRole('heading', { name: '可用部署配方 · 2' }),
+  ).toBeVisible();
+  await filters.getByRole('button', { name: '全部硬件 4' }).click();
+  await expect(page).toHaveURL('/model?id=glm-5.3-flash&sort=name-asc');
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(4);
+});
+
+for (const width of [390, 1440]) {
+  test(`detail filters are scoped to the series, preserve URL state and combine at ${width}px`, async ({
+    page,
+  }) => {
+    const source = parseCatalog(structuredClone(baseline));
+    const model = source.models.find((m) => m.name === 'glm-5.3-flash')!;
+    for (const v of model.variants.filter((v) => v.id.includes('b300'))) {
+      v.engine = 'vllm';
+      v.requires.gpuProduct = ['Ascend-910B4', 'Ascend-950DT'];
+      v.requires.topology = 'lws';
+    }
+    await page.route('**/index-v2.json', (route) =>
+      route.fulfill({ json: source }),
+    );
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/model?id=glm-5.3-flash&hardware=NVIDIA-H100-80GB-HBM3');
+    const section = page.locator(
+      'section[aria-labelledby="model-recipes-title"]',
+    );
+    const vendors = section.getByRole('group', { name: '硬件厂商' });
+    const chips = section.getByRole('group', { name: '硬件型号' });
+    const cards = section.locator('[data-recipe-id]');
+    await expect(
+      vendors.getByRole('button', { name: /全部厂商/ }),
+    ).toContainText('4');
+    await expect(chips.getByRole('checkbox')).toHaveCount(3);
+    await vendors.getByRole('button', { name: /华为昇腾/ }).click();
+    await expect(page).toHaveURL('/model?id=glm-5.3-flash&vendor=ascend');
+    await expect(chips.getByRole('checkbox')).toHaveCount(2);
+    await chips.getByRole('checkbox', { name: /910B4/ }).check();
+    await chips.getByRole('checkbox', { name: /950DT/ }).check();
+    await expect(cards).toHaveCount(2);
+    const more = section.getByText('更多筛选', { exact: true });
+    await more.click();
+    await choose(page, '推理引擎', 'vllm');
+    await choose(page, '配方', '有调优记录');
+    await choose(page, '部署拓扑', '多节点 LWS');
+    await expect(cards).toHaveCount(1);
+    await expect(chips.getByRole('button', { name: /全部硬件/ })).toContainText(
+      '1',
+    );
+    await more.click();
+    await expect(section.locator('summary strong')).toHaveText([
+      'vllm',
+      '有调优记录',
+      '多节点 LWS',
+    ]);
+    await page.reload();
+    await expect(section.locator('summary strong')).toHaveText([
+      'vllm',
+      '有调优记录',
+      '多节点 LWS',
+    ]);
+    await expect(chips.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    await expect(cards).toHaveCount(1);
+    await expect(page).toHaveURL(/vendor=ascend/);
+    await vendors.getByRole('button', { name: /英伟达/ }).click();
+    await expect(section.getByText('未找到匹配内容')).toBeVisible();
+    await page.goBack();
+    await expect(cards).toHaveCount(1);
+    await section.getByRole('button', { name: '重置筛选' }).click();
+    await expect(page).toHaveURL('/model?id=glm-5.3-flash');
+    await expect(cards).toHaveCount(4);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width + 1);
+  });
+}
+
+test('series navigation groups quantized members without mixing up same-ID recipes', async ({
+  page,
+}) => {
+  const source = parseCatalog(baseline);
+  const base = source.models.find((model) => model.name === 'glm-5.3-flash')!;
+  const member = structuredClone(base);
+  member.name += '-w8a8';
+  member.displayName = 'GLM-5.3-Flash-W8A8';
+  member.series = base.name;
+  member.quantization = 'w8a8';
+  member.tuning = [
+    {
+      ...member.tuning[0],
+      metric: 'ttft_ms@p90',
+      workloads: [{ name: 'long', uplift: 53.5 }],
+    },
+  ];
+  for (const v of member.variants) {
+    v.requires.gpuProduct = ['Ascend-950DT', 'Ascend-910B4'];
+    v.path = `models/${member.name}/${v.id}.yaml`;
+    v.history = `models/${member.name}/${v.id}.history.json`;
+  }
+  await page.route('**/index-v2.json', (route) =>
+    route.fulfill({
+      json: { ...source, count: 2, models: [member, base] },
+    }),
+  );
+  await page.goto('/models?view=models');
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-catalog-status',
+    'live',
+  );
+  const card = page.locator('[data-model-id]');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('可用配方 8');
+  await expect(card).toContainText('适配硬件 4');
+  await expect(card.locator('[data-gain-value]')).toHaveText(
+    '首 Token 延迟降幅 · P90+53.5%',
+  );
+  await card.getByRole('link', { name: 'Ascend-910B4' }).click();
+  await expect(page).toHaveURL('/model?id=glm-5.3-flash&hardware=Ascend-910B4');
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(4);
+  await expect(
+    page.locator('[data-recipe-id^="glm-5.3-flash-w8a8/"]'),
+  ).toHaveCount(4);
+  await page.goBack();
+  await expect(card.locator('a[href*="tab=performance"]')).toHaveAttribute(
+    'href',
+    /model=glm-5.3-flash-w8a8&/,
+  );
+  await card.getByRole('heading').getByRole('link').click();
+  await expect(page).toHaveURL(/\/model\?id=glm-5.3-flash$/);
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(8);
+  for (const model of [base, member]) {
+    const id = model.variants[0].id;
+    const recipe = page.locator(`[data-recipe-id="${model.name}/${id}"]`);
+    const href = `/recipe?model=${model.name}&id=${id}`;
+    await expect(
+      recipe.getByRole('heading').getByRole('link', {
+        name: model.displayName || model.name,
+        exact: true,
+      }),
+    ).toHaveAttribute('href', href);
+    await expect(
+      recipe.getByRole('link', { name: id, exact: true }),
+    ).toHaveAttribute('href', href);
+  }
+  await page.goBack();
+  await expect(card).toHaveCount(1);
+  await page.getByRole('button', { name: '配方', exact: true }).click();
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(8);
+  await page.goto('/en/models');
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-catalog-status',
+    'live',
+  );
+  await expect(card).toContainText('Hardware types 4');
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Best tuning gain' }),
+  ).toBeVisible();
+  await expect(card.locator('[data-gain-value]')).toHaveText(
+    'Time to first token reduction · P90+53.5%',
+  );
+  await expect(page.getByText('View', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Content view' })
+      .getByRole('button', { name: 'Models' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto('/models?vendor=ascend&engine=sglang');
+  await expect(card).toContainText('适配硬件 4');
+  await expect(card).toContainText('匹配配方 4 / 8');
+  await expect(card.locator('[data-hardware-match="true"]')).toHaveText([
+    'Ascend-910B4',
+    'Ascend-950DT',
+  ]);
+  await expect(card.locator('[data-hardware-match="false"]')).toHaveText([
+    'B300',
+    'H100',
+  ]);
+  await card.getByRole('link', { name: 'H100', exact: true }).click();
+  await expect(page).toHaveURL(
+    '/model?id=glm-5.3-flash&engine=sglang&hardware=NVIDIA-H100-80GB-HBM3',
+  );
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
+  await expect(page.locator('[data-recipe-id*="-h100-"]')).toHaveCount(2);
+});
 
 test('model cards default missing fields and include models without recipes', async ({
   page,
@@ -552,10 +1149,10 @@ test('model cards default missing fields and include models without recipes', as
   const card = page.locator('[data-model-id]');
   await expect(card).toHaveCount(1);
   await expect(card.getByRole('heading', { level: 2 })).toHaveText(model.name);
-  await expect(card).toContainText('暂无模型说明。');
+  await expect(card).toContainText('适配硬件 0');
   await expect(card.getByText('可用配方 0', { exact: true })).toBeVisible();
   await expect(card.getByRole('list')).toHaveCount(0);
-  await expect(card.getByText('未提供', { exact: true })).toHaveCount(3);
+  await expect(card.getByText('未提供', { exact: true })).toHaveCount(1);
   await expect(card).not.toContainText('0.0%');
   await expect(card.locator('a[href*="/recipe?"]')).toHaveCount(0);
 });
@@ -582,33 +1179,119 @@ test('model cards preserve measured zero without a report or baseline reference'
   await page.goto('/models?view=models');
   const card = page.locator('[data-model-id]');
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('+0.0%');
+  await expect(card.locator('[data-gain-value]')).toHaveText('指标未提供+0.0%');
   await expect(card).toContainText('负载未提供');
-  await expect(card.getByText('未提供', { exact: true })).toHaveCount(1);
+  await expect(
+    card.getByRole('link', { name: variant.id, exact: true }),
+  ).toHaveAttribute(
+    'href',
+    `/recipe?model=${m.name}&id=${variant.id}&version=${variant.version}`,
+  );
   await expect(card.locator('a[href*="tab=performance"]')).toHaveCount(0);
 });
 
-test('model pagination and recipe filters keep complete model summaries', async ({
+test('model filters show full matches and highlight hardware only for vendor or product selections', async ({
   page,
 }) => {
-  await page.goto('/models?view=models');
+  const card = page.locator('[data-model-id="glm-5.3-flash"]');
+  await page.goto('/models?family=glm');
+  await expect(card).toContainText('匹配配方 4 / 4');
+  await expect(card.locator('[data-hardware-match]')).toHaveCount(0);
+  await expect(
+    card.getByRole('link', { name: '查看匹配配方' }),
+  ).toHaveAttribute('href', '/model?id=glm-5.3-flash&family=glm');
+  await page.goto(
+    '/models?family=glm&vendor=nvidia&engine=sglang&topology=single-node',
+  );
+  await expect(card).toContainText('匹配配方 4 / 4');
+  await expect(card.locator('[data-hardware-match="true"]')).toHaveText([
+    'B300',
+    'H100',
+  ]);
+  await card.getByRole('link', { name: 'H100', exact: true }).click();
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
+  await expect(page.locator('[data-recipe-id*="-h100-"]')).toHaveCount(2);
+  await expect(
+    page
+      .getByRole('group', { name: '硬件厂商' })
+      .getByRole('button', { name: /英伟达 NVIDIA/ }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  for (const label of ['推理引擎 sglang', '模型家族 glm', '部署拓扑 单节点'])
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '重置筛选' }).click();
+  await expect(page).toHaveURL('/model?id=glm-5.3-flash');
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(4);
+});
+
+test('matching recipes preserve multi-select hardware, role and sort through detail navigation', async ({
+  page,
+}) => {
+  await page.goto(
+    '/models?family=glm&role=baseline&hardware=NVIDIA-H100-80GB-HBM3&hardware=NVIDIA-B300-SXM6-AC',
+  );
+  const card = page.locator('[data-model-id="glm-5.3-flash"]');
+  await expect(card).toContainText('匹配配方 2 / 4');
+  await expect(card).toContainText('匹配配方最佳提升');
+  await expect(card.getByRole('link', { name: '查看该配方详情' })).toHaveCount(
+    0,
+  );
+  await expect(card.getByText('未提供', { exact: true })).toBeVisible();
+  await expect(card.locator('[data-gain-value]')).toHaveCount(0);
+  await card.getByRole('link', { name: '查看匹配配方' }).click();
+  const selected = page
+    .getByRole('group', { name: '硬件型号' })
+    .getByRole('checkbox', { checked: true });
+  await expect(selected).toHaveCount(2);
+  await choose(page, '排序方式', '按配方名称 A–Z');
+  await page.reload();
+  await expect(selected).toHaveCount(2);
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
+  await expect(page.locator('[data-recipe-id*="-baseline"]')).toHaveCount(2);
+  await expect(page.getByText('配方 基线', { exact: true })).toBeVisible();
+});
+
+test('model pagination and recipe filters scope counts, hardware and gains', async ({
+  page,
+}) => {
+  await page.goto('/models');
   await expect(page.locator('[data-model-id]')).toHaveCount(12);
   await page.getByRole('button', { name: '下一页', exact: true }).click();
-  await expect(page).toHaveURL(/view=models&page=2/);
+  await expect(page).toHaveURL('/models?page=2');
   await page.reload();
   await expect(page.locator('[data-model-id]')).toHaveCount(12);
   await page.goto(
     '/models?view=models&q=glm-5.3-flash&hardware=NVIDIA-H100-80GB-HBM3',
   );
   const card = page.locator('[data-model-id="glm-5.3-flash"]');
-  await expect(card.getByText('可用配方 4', { exact: true })).toBeVisible();
+  await expect(card).toContainText('匹配配方 2 / 4');
+  await expect(card).toContainText('适配硬件 2');
+  const match = card.locator('[data-hardware-match="true"]');
+  const muted = card.locator('[data-hardware-match="false"]');
+  await expect(match).toHaveText(['H100']);
+  await expect(muted).toHaveText(['B300']);
+  await expect(muted).not.toHaveCSS(
+    'color',
+    await match.evaluate((el) => getComputedStyle(el).color),
+  );
+  await expect(muted).toHaveAttribute('href', /hardware=NVIDIA-B300-SXM6-AC$/);
   await expect(card.getByRole('listitem')).toHaveCount(0);
-  await expect(card).toContainText('+12.5%');
+  await expect(card).toContainText('+5.4%');
   await page.getByRole('button', { name: '表格视图', exact: true }).click();
   const table = page.getByRole('table', { name: '模型与调优', exact: true });
   await expect(table.locator('tbody tr')).toHaveCount(1);
-  await expect(table).toContainText('+12.5%');
-  await expect(table.getByRole('listitem')).toHaveCount(4);
+  await expect(table).toContainText('+5.4%');
+  await expect(table).toContainText('sglang · H100 × 8');
+  await table.locator('summary').click();
+  await expect(table.getByRole('listitem')).toHaveCount(2);
+  await expect(table.locator('[data-hardware-match="true"]')).toHaveText([
+    'H100',
+  ]);
+  await expect(table.locator('[data-hardware-match="false"]')).toHaveText([
+    'B300',
+  ]);
+  await table.getByRole('link', { name: 'GLM-5.3-Flash', exact: true }).click();
+  await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
+  await expect(page.locator('[data-recipe-id*="-h100-"]')).toHaveCount(2);
 });
 
 for (const width of [390, 1440])
@@ -620,26 +1303,27 @@ for (const width of [390, 1440])
       page.on('pageerror', (error) => errors.push(error.message));
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      await page.goto('/models?family=glm');
+      await page.goto('/models?engine=sglang');
       await expect(
-        page.getByRole('combobox', { name: '内容视图', exact: true }),
-      ).toHaveCount(0);
+        page.getByRole('button', { name: '模型', exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
       await expect(
         page.getByRole('combobox', { name: '全部技术标签', exact: true }),
       ).toHaveCount(0);
-      await expect(page).toHaveURL(/\/models\?family=glm$/);
-      await expect(page.locator('[data-recipe-id]').first()).toBeVisible();
+      await expect(page).toHaveURL(/\/models\?engine=sglang$/);
+      await expect(page.locator('[data-model-id]').first()).toBeVisible();
+      await page.getByText('更多筛选', { exact: true }).click();
       const trigger = page.getByRole('combobox', {
-        name: '全部模型家族',
+        name: '推理引擎',
         exact: true,
       });
-      await expect(trigger).toHaveText('glm');
+      await expect(trigger).toHaveText('sglang');
       await trigger.focus();
       await page.keyboard.press('Enter');
       const list = page.getByRole('listbox');
       await expect(list).toBeVisible();
       await expect(
-        page.getByRole('option', { name: 'glm', exact: true }),
+        page.getByRole('option', { name: 'sglang', exact: true }),
       ).toHaveAttribute('aria-selected', 'true');
       const box = (await list.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
@@ -654,6 +1338,10 @@ for (const width of [390, 1440])
       await expect(list).toBeHidden();
       await expect(trigger).toBeFocused();
       await trigger.click();
+      await expect(list).toBeVisible();
+      await expect(
+        page.getByRole('option', { name: 'sglang', exact: true }),
+      ).toBeFocused();
       // A modal select makes outside elements inert; use a real pointer click
       // in the visible page gutter to exercise outside dismissal.
       await page.mouse.click(width - 4, 450);
@@ -661,25 +1349,24 @@ for (const width of [390, 1440])
       await trigger.focus();
       await page.keyboard.press('Space');
       await expect(
-        page.getByRole('option', { name: 'glm', exact: true }),
+        page.getByRole('option', { name: 'sglang', exact: true }),
       ).toBeFocused();
       await page.keyboard.press('Home');
       await expect(
-        page.getByRole('option', { name: '全部模型家族', exact: true }),
+        page.getByRole('option', { name: '全部推理引擎', exact: true }),
       ).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/models$/);
-      await expect(trigger).toHaveText('全部模型家族');
+      await expect(trigger).toHaveText('全部推理引擎');
       await expect(trigger).toBeFocused();
-      await page.getByText('更多筛选', { exact: true }).click();
-      await choose(page, '配方角色', '基线');
+      await choose(page, '配方', '基线');
       await expect(page).toHaveURL(/role=baseline/);
       await choose(page, '部署拓扑', '单节点');
       await expect(page).toHaveURL(/topology=single-node/);
       await page.getByRole('button', { name: '重置筛选' }).click();
       await expect(page).toHaveURL(/\/models$/);
-      await expect(page.getByRole('combobox', { name: '配方角色' })).toHaveText(
-        '全部角色',
+      await expect(page.getByRole('combobox', { name: '配方' })).toHaveText(
+        '全部配方',
       );
       await expect(page.getByRole('combobox', { name: '部署拓扑' })).toHaveText(
         '全部拓扑',
@@ -706,7 +1393,8 @@ for (const width of [390, 1440])
     );
     const initialTop = await page.evaluate(() => window.scrollY);
     expect(initialTop).toBeGreaterThan(250);
-    await page.getByLabel('全部模型家族', { exact: true }).focus();
+    const family = page.getByRole('group', { name: '模型家族' });
+    await family.getByRole('button', { name: /^全部家族/ }).focus();
     async function staysPut(action: () => Promise<unknown>, url: RegExp) {
       const samples = page.evaluate(async () => {
         const positions = [window.scrollY];
@@ -730,14 +1418,12 @@ for (const width of [390, 1440])
         0,
       );
     }
-    await staysPut(() => choose(page, '全部模型家族', 'glm'), /family=glm/);
-    await expect(
-      page.getByLabel('全部模型家族', { exact: true }),
-    ).toBeFocused();
-    await staysPut(
-      () => choose(page, '全部推理引擎', 'sglang'),
-      /engine=sglang/,
-    );
+    await staysPut(() => selectFamily(page, 'glm'), /family=glm/);
+    await expect(family.getByRole('button', { name: /^glm/ })).toBeFocused();
+    const collapse = family.getByRole('button', { name: '收起' });
+    if (await collapse.isVisible()) await collapse.click();
+    await page.getByText('更多筛选', { exact: true }).click();
+    await staysPut(() => choose(page, '推理引擎', 'sglang'), /engine=sglang/);
     await staysPut(
       () => page.getByRole('button', { name: '重置筛选' }).click(),
       /\/models$/,
@@ -771,7 +1457,9 @@ for (const width of [390, 1440])
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto('/models?hardware=NVIDIA-H100-80GB-HBM3&sort=name-asc');
+    await page.goto(
+      '/models?hardware=NVIDIA-H100-80GB-HBM3&view=recipes&sort=name-asc',
+    );
     await expect(page.locator('main')).toHaveAttribute(
       'data-catalog-status',
       'live',
@@ -822,7 +1510,7 @@ for (const width of [390, 1440])
       path: info.outputPath(`pagination-filters-${width}.png`),
     });
     const top = await page.evaluate(() => window.scrollY);
-    await choose(page, '全部模型家族', 'glm');
+    await selectFamily(page, 'glm');
     await expect(page).toHaveURL(/family=glm/);
     expect(new URL(page.url()).searchParams.has('page')).toBe(false);
     await expect
@@ -833,7 +1521,7 @@ test('skip-to-content still focuses main content and cross-page navigation start
   page,
 }) => {
   await page.goto('/models');
-  await expect(page.locator('[data-recipe-id]')).toHaveCount(12);
+  await expect(page.locator('[data-model-id]')).toHaveCount(12);
   const skip = page.getByRole('link', { name: '跳到主要内容', exact: true });
   await skip.focus();
   await skip.click();
@@ -858,7 +1546,7 @@ for (const recipeRole of ['baseline', 'recipe'])
   test(`${recipeRole} recipe cards open deployment configuration`, async ({
     page,
   }) => {
-    await page.goto(`/models?role=${recipeRole}`);
+    await page.goto(`/models?role=${recipeRole}&view=recipes`);
     await expect(page.locator('[data-catalog-enhanced="true"]')).toBeVisible();
     await expect(page.locator('main')).toHaveAttribute(
       'data-catalog-status',
@@ -886,7 +1574,7 @@ for (const layout of ['cards', 'table'])
   test(`recipe details consolidate deployment, performance and history from ${layout}`, async ({
     page,
   }) => {
-    const catalog = `/models?q=mimo-v2.5&sort=name-asc&layout=${layout}`;
+    const catalog = `/models?q=mimo-v2.5&view=recipes&sort=name-asc&layout=${layout}`;
     await page.goto(catalog);
     await expect(page.locator('[data-catalog-enhanced="true"]')).toBeVisible();
     if (layout === 'cards') {
@@ -960,7 +1648,7 @@ for (const layout of ['cards', 'table'])
 test('model recipe entries and performance gains lead into the same recipe details', async ({
   page,
 }) => {
-  const catalog = '/models?q=mimo-v2.5&sort=name-asc';
+  const catalog = '/models?q=mimo-v2.5&view=recipes&sort=name-asc';
   await page.goto(catalog);
   await expect(page.locator('[data-recipe-id]')).toHaveCount(2);
   await page
@@ -989,7 +1677,8 @@ test('model recipe entries and performance gains lead into the same recipe detai
 test('returning from a report restores pagination and hardware filters', async ({
   page,
 }) => {
-  const catalog = '/models?hardware=NVIDIA-H100-80GB-HBM3&sort=name-asc&page=2';
+  const catalog =
+    '/models?hardware=NVIDIA-H100-80GB-HBM3&view=recipes&sort=name-asc&page=2';
   await page.goto(catalog);
   await expect(
     page.getByRole('navigation', { name: '目录分页' }),
@@ -1643,7 +2332,7 @@ test('network failure, invalid identities and unavailable data versions keep dis
   await expect(
     page.getByText('公开数据暂时不可达', { exact: false }),
   ).toBeVisible();
-  await expect(page.locator('[data-recipe-id]')).toHaveCount(12);
+  await expect(page.locator('[data-model-id]')).toHaveCount(12);
   await page.goto('/models/detail?modelId=missing');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(
     '来源不可用',
@@ -1667,7 +2356,7 @@ for (const width of [320, 390, 768, 1280, 1440])
       await page.setViewportSize({ width, height: 1000 });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.goto('/models');
-      await expect(page.locator('[data-recipe-id]')).toHaveCount(12);
+      await expect(page.locator('[data-model-id]')).toHaveCount(12);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -1694,7 +2383,7 @@ test('static HTML contains the entire baseline and parameter detail routes work 
   const page = await context.newPage();
   const response = await page.goto(baseURL + '/models');
   expect(response?.status()).toBe(200);
-  await expect(page.locator('[data-recipe-id]')).toHaveCount(72);
+  await expect(page.locator('[data-model-id]')).toHaveCount(27);
   await page.goto(baseURL + '/models/recipe?modelId=mimo-v2.5');
   await expect(page.locator('main noscript p')).toBeVisible();
   await expect(page.locator('main noscript p')).toContainText(
@@ -1732,11 +2421,12 @@ test('a newly published model appears in fixed routes without rebuilding the web
   newer.models.push(added);
   await page.route('**/index-v2.json', (r) => r.fulfill({ json: newer }));
   await page.goto('/models?q=new-public-model');
-  await expect(page.locator('[data-recipe-id]')).toHaveCount(1);
+  await expect(page.locator('[data-model-id]')).toHaveCount(1);
   const statistics = page.getByRole('region', { name: '目录统计' });
-  await expect(statistics.locator('strong').first()).toHaveText('29');
+  // The baseline has 28 records in 27 series. This adds a new series.
+  await expect(statistics.locator('strong').first()).toHaveText('28');
   await expect(statistics.locator(':scope > div').nth(2)).toContainText(
-    '覆盖 76% 模型',
+    '覆盖 79% 模型',
   );
   await page
     .getByRole('link', { name: '查看该模型所有配方', exact: true })

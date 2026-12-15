@@ -129,10 +129,7 @@ test('catalog return context survives model refresh, history navigation and reci
   await page.goForward();
   await expect(page).toHaveURL(shortHref);
   await expect(catalogReturnLink(page)).toHaveAttribute('href', catalog);
-  await page
-    .getByRole('heading', { level: 3 })
-    .getByRole('link', { name: recipe.id, exact: true })
-    .click();
+  await page.getByRole('link', { name: recipe.id, exact: true }).click();
   await expect(page.getByRole('tab', { name: '部署配置' })).toBeVisible();
   await page.getByRole('link', { name: '返回模型与调优', exact: true }).click();
   await expect(page).toHaveURL(catalog);

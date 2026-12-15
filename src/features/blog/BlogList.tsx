@@ -243,7 +243,8 @@ export default function BlogList() {
                             commit({
                               ...query,
                               q: draft,
-                              category: item.id,
+                              category:
+                                query.category === item.id ? '' : item.id,
                               page: 1,
                             })
                           }

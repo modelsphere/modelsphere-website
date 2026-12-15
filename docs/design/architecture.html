@@ -145,7 +145,7 @@ td{overflow-wrap:anywhere;min-width:115px}
 </div></section>
 <section id="s6"><div class="rail"><span class="num">06</span><span class="tag">模型目录<br />CATALOG</span></div><div class="body"><h2 class="sec">自定义 React 保留功能，参数路由适配静态部署</h2>
 <p>按源系统建立功能映射，覆盖模型/配方视图、搜索、家族/引擎/标签/硬件多选/拓扑筛选、排序、卡片与表格、模型和配方详情、历史、配置复制、测试条件与报告。数据协议和复用许可在实现时核验，不能把几张模型卡片当作集成完成。</p>
-<p>默认 <code>view=recipes</code>、<code>layout=cards</code>、<code>sort=improvement-desc</code>，q 包含配方、模型、镜像与硬件。新稿未展示的模型视图、拓扑、历史及详情等作为工程功能补充。排序引用源报告记录的最佳负载增幅，保留测量版本与条件；无值置后，不补零，不表示统一吞吐或跨模型同条件排名。统计卡不发布全目录中位或最高提升宣传。</p>
+<p>默认 <code>view=models</code>、<code>layout=cards</code>、<code>sort=improvement-desc</code>，q 包含配方、模型、镜像与硬件。新稿未展示的模型视图、拓扑、历史及详情等作为工程功能补充。排序引用源报告记录的最佳负载增幅，保留测量版本与条件；无值置后，不补零，不表示统一吞吐或跨模型同条件排名。统计卡不发布全目录中位或最高提升宣传。</p>
 <p>浏览器先读取公开索引，配方按不可变 commit 下载并校验摘要，报告按目录 commit 解析 JSON。列表链接携带 <code>dataVersion</code>；当前公开源没有任意历史快照接口，只支持基线、当前与会话缓存版本，固定版本不可用明确报错。后续自有服务上线时再切换适配器配置。</p>
 <div class="tw"><table><thead><tr><th>入口</th><th>参数与行为</th></tr></thead>
 <tbody><tr><td>/models/detail</td><td>modelId 必填；dataVersion 可选；固定页面支持构建后新增模型</td></tr>

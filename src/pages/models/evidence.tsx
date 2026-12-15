@@ -81,6 +81,13 @@ export default function Evidence() {
                     '模型数、配方数、调优对照组数和覆盖模型比例，均由当前目录计数。目录包含模拟模型；同一模型可有多组对照。',
                 })}
               </li>
+              <li>
+                {translate({
+                  id: 'catalog.seriesScope',
+                  message:
+                    '模型按 series 聚合，缺失时使用模型 ID。按硬件筛选时，卡片保留全部适配型号并高亮匹配项。匹配配方数和最佳提升按当前筛选条件计算。进入模型详情后可重置筛选，查看该系列全部可用配方。',
+                })}
+              </li>
             </ul>
           </section>
           <section>

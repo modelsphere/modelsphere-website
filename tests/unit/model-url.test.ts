@@ -22,6 +22,16 @@ describe('shareable model addresses and private navigation context', () => {
     );
   });
 
+  it('shares an exact hardware selection alongside sorting and the requested snapshot', () => {
+    const path = modelRoute('glm', baseline.commit, {
+      sort: 'name-asc',
+      hardware: 'GPU A&B',
+    });
+    expect(path).toBe(
+      `/model?id=glm&dataVersion=${baseline.commit}&sort=name-asc&hardware=GPU+A%26B`,
+    );
+  });
+
   it('round trips the list and pinned snapshot separately from a shareable URL', () => {
     const returnTo = '/models?vendor=ascend&layout=table&page=2';
     const state = modelNavigationState(baseline.commit, returnTo);

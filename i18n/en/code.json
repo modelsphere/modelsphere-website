@@ -1381,9 +1381,101 @@
     "message": "Back to Models & Tuning",
     "description": "返回模型与调优"
   },
-  "site.9d6b32790955": {
-    "message": "Best gain from a tuned recipe",
-    "description": "调优配方最佳提升"
+  "catalog.metric.total_tps_normalized_8gpu": {
+    "message": "Total throughput normalized to 8 GPUs",
+    "description": "8 卡归一化总吞吐量"
+  },
+  "catalog.metric.total_tps": {
+    "message": "Total throughput (tok/s)",
+    "description": "总吞吐量（tok/s）"
+  },
+  "catalog.metric.total_tpm": {
+    "message": "Total throughput (TPM)",
+    "description": "总吞吐量（TPM）"
+  },
+  "catalog.metric.input_tpm": {
+    "message": "Input throughput",
+    "description": "输入吞吐量"
+  },
+  "catalog.metric.output_tpm": {
+    "message": "Output throughput",
+    "description": "输出吞吐量"
+  },
+  "catalog.metric.cached_input_tpm": {
+    "message": "Cached input throughput",
+    "description": "缓存命中输入吞吐量"
+  },
+  "catalog.metric.uncached_input_tpm": {
+    "message": "Uncached input throughput",
+    "description": "未缓存输入吞吐量"
+  },
+  "catalog.metric.total_tpm_per_gpu": {
+    "message": "Total throughput per GPU",
+    "description": "单卡总吞吐量"
+  },
+  "catalog.metric.input_tpm_per_gpu": {
+    "message": "Input throughput per GPU",
+    "description": "单卡输入吞吐量"
+  },
+  "catalog.metric.output_tpm_per_gpu": {
+    "message": "Output throughput per GPU",
+    "description": "单卡输出吞吐量"
+  },
+  "catalog.metric.cached_input_tpm_per_gpu": {
+    "message": "Cached input throughput per GPU",
+    "description": "单卡缓存命中输入吞吐量"
+  },
+  "catalog.metric.uncached_input_tpm_per_gpu": {
+    "message": "Uncached input throughput per GPU",
+    "description": "单卡未缓存输入吞吐量"
+  },
+  "catalog.metric.request_rate": {
+    "message": "Request rate (RPS)",
+    "description": "请求吞吐量（RPS）"
+  },
+  "catalog.metric.request_output_tps": {
+    "message": "Generation speed per request",
+    "description": "单请求生成速度"
+  },
+  "catalog.metric.request_prefill_tps": {
+    "message": "Prefill speed per request",
+    "description": "单请求预填充速度"
+  },
+  "catalog.metric.ttft_ms": {
+    "message": "Time to first token reduction",
+    "description": "首 Token 延迟降幅"
+  },
+  "catalog.metric.itl_ms": {
+    "message": "Inter-token latency reduction",
+    "description": "Token 间延迟降幅"
+  },
+  "catalog.metric.tpot_ms": {
+    "message": "Time per output token reduction",
+    "description": "每个输出 Token 耗时降幅"
+  },
+  "catalog.metric.mean": {
+    "message": "Mean",
+    "description": "均值"
+  },
+  "catalog.metric.missing": {
+    "message": "Metric unavailable",
+    "description": "指标未提供"
+  },
+  "catalog.removeFilter": {
+    "message": "Remove filter {label} {value}"
+  },
+  "catalog.matchingGain": {
+    "message": "Best gain among matching recipes"
+  },
+  "catalog.viewBestRecipe": {
+    "message": "View recipe details"
+  },
+  "catalog.viewMatchingRecipes": {
+    "message": "View matching recipes"
+  },
+  "catalog.bestTuningGain": {
+    "message": "Best tuning gain",
+    "description": "调优最佳提升"
   },
   "site.23727d36d91b": {
     "message": "Tuned recipe",
@@ -1631,18 +1723,34 @@
   },
   "site.bb15403ee7c7": {
     "message": "Models",
-    "description": "模型视角"
+    "description": "模型"
   },
   "site.c4d6c65764e8": {
     "message": "Recipes",
-    "description": "配方视角"
+    "description": "配方"
   },
-  "site.10d4914e1a9b": {
-    "message": "All model families",
-    "description": "全部模型家族"
+  "catalog.familyFilter": {
+    "message": "Family",
+    "description": "模型家族"
+  },
+  "catalog.allFamilies": {
+    "message": "All families",
+    "description": "全部家族"
+  },
+  "catalog.expandFamilies": {
+    "message": "Expand",
+    "description": "展开"
+  },
+  "catalog.collapseFamilies": {
+    "message": "Collapse",
+    "description": "收起"
+  },
+  "catalog.engineFilter": {
+    "message": "Inference engine",
+    "description": "推理引擎"
   },
   "site.0ebae330da89": {
-    "message": "All inference engines",
+    "message": "All engines",
     "description": "全部推理引擎"
   },
   "site.28f5ffb5f56f": {
@@ -1666,8 +1774,8 @@
     "description": "排序方式"
   },
   "site.f7e6d40ff9f5": {
-    "message": "Best gain from a tuned recipe",
-    "description": "按调优配方最佳提升排序"
+    "message": "Best tuning gain",
+    "description": "按调优最佳提升排序"
   },
   "site.26ba23cf9e57": {
     "message": "Throughput gain",
@@ -1705,13 +1813,9 @@
     "message": "More filters",
     "description": "更多筛选"
   },
-  "site.ace412e9d655": {
-    "message": "Recipe role",
-    "description": "配方角色"
-  },
-  "site.2878fe586472": {
-    "message": "All roles",
-    "description": "全部角色"
+  "catalog.allRecipes": {
+    "message": "All recipes",
+    "description": "全部配方"
   },
   "site.0100b669ea31": {
     "message": "With tuning records",
@@ -2538,6 +2642,22 @@
     "message": "models",
     "description": "模型（目录数量单位）"
   },
+  "catalog.hardwareTypes": {
+    "message": "Hardware types",
+    "description": "适配硬件"
+  },
+  "catalog.matchingRecipes": {
+    "message": "Matching recipes",
+    "description": "匹配配方"
+  },
+  "catalog.seriesScope": {
+    "message": "Models are grouped by series, falling back to the model ID. Model cards list all supported GPUs and highlight those that match your hardware filters. Recipe counts and best gains reflect the active filters. Reset filters on the model page to see every active recipe in the series.",
+    "description": "模型按 series 聚合，缺失时使用模型 ID。按硬件筛选时，卡片保留全部适配型号并高亮匹配项。匹配配方数和最佳提升按当前筛选条件计算。进入模型详情后可重置筛选，查看该系列全部可用配方。"
+  },
+  "catalog.viewLabel": {
+    "message": "View",
+    "description": "视角"
+  },
   "catalog.vendorFilter": {
     "message": "Hardware vendors",
     "description": "硬件厂商"
@@ -3223,6 +3343,10 @@
   "catalog.viewRecipe": {
     "message": "View recipe",
     "description": "查看配方"
+  },
+  "catalog.viewHardwareRecipes": {
+    "message": "View matching recipes",
+    "description": "查看对应配方"
   },
   "catalog.viewModelRecipes": {
     "message": "View all recipes for this model",
