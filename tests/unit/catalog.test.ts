@@ -657,6 +657,37 @@ describe('configuration integrity and history ownership', () => {
     );
     await expect(loadYaml(r.variant)).rejects.toThrow('校验值');
   });
+  it('checks a historical UTF-8 recipe against its own digest without Web Crypto', async () => {
+    const { variant } = recipesOf(baseline)[0];
+    const text = '# 推理配置\nreplicas: 2\n';
+    const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+    const commit = 'a'.repeat(40);
+    vi.stubGlobal('crypto', {});
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(text))
+        .mockResolvedValueOnce(new Response(text + '\n')),
+    );
+    await expect(loadYaml(variant, undefined, commit, digest)).resolves.toBe(
+      text,
+    );
+    await expect(loadYaml(variant, undefined, commit, digest)).rejects.toThrow(
+      '校验值',
+    );
+  });
+  it('propagates native digest failures instead of trying another verifier', async () => {
+    const { variant } = recipesOf(baseline)[0];
+    const text = 'replicas: 2\n';
+    const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+    const error = new Error('Native digest failed');
+    vi.stubGlobal('crypto', {
+      subtle: { digest: vi.fn().mockRejectedValue(error) },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(text)));
+    await expect(loadYaml({ ...variant, digest })).rejects.toBe(error);
+  });
   it('trims newer revisions and rejects histories belonging to a different model', async () => {
     const r = recipesOf(baseline)[0],
       revision = {

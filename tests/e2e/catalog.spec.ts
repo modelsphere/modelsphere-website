@@ -2460,6 +2460,26 @@ test('statistics follow live measurements and show missing gains without invente
   await expect(statistics.getByRole('link')).toHaveCount(0);
 });
 
+test('deployment YAML still requires a matching checksum without Web Crypto', async ({
+  page,
+}) => {
+  // Playwright runs on localhost, where browsers normally expose SubtleCrypto.
+  await page.addInitScript(() => {
+    Object.defineProperty(window.crypto, 'subtle', { value: undefined });
+  });
+  await page.goto(`/recipe?model=${m.name}&id=${variant.id}&tab=deployment`);
+  const config = page
+    .getByRole('tabpanel', { name: '部署配置' })
+    .locator('pre');
+  await expect(config.first()).toHaveText(yaml);
+  await page.route(catalogFiles, (route) =>
+    route.fulfill({ body: yaml + '\n', contentType: 'text/plain' }),
+  );
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('校验值与目录不一致');
+  await expect(config).toHaveCount(0);
+});
+
 test('inconsistent configuration bytes and unreadable reports do not become verified facts', async ({
   page,
 }) => {
