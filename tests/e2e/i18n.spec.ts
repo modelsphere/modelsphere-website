@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseDocument } from 'yaml';
@@ -485,36 +486,31 @@ test('English recipe details translate the two remaining tabs', async ({
   const variant = model.variants.find(
     (item) => item.id === 'sglang-tp8-h100-optimized',
   )!;
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('index-v2.json'))
-        return route.fulfill({ json: baseline });
-      return route.fulfill({
-        json: {
-          model: model.name,
-          id: variant.id,
-          path: variant.path,
-          revisions: [
-            {
-              version: variant.version,
-              commit: variant.commit,
-              digest: variant.digest,
-              releaseDate: variant.releaseDate,
-              subject: 'Published source revision',
-            },
-          ],
-        },
-      });
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) =>
-      route.fulfill({
-        body: readFileSync('tests/fixtures/catalog/mimo.yaml', 'utf8'),
-        contentType: 'text/plain',
-      }),
+  await page.route(catalogMetadata, (route) => {
+    if (route.request().url().endsWith('index-v2.json'))
+      return route.fulfill({ json: baseline });
+    return route.fulfill({
+      json: {
+        model: model.name,
+        id: variant.id,
+        path: variant.path,
+        revisions: [
+          {
+            version: variant.version,
+            commit: variant.commit,
+            digest: variant.digest,
+            releaseDate: variant.releaseDate,
+            subject: 'Published source revision',
+          },
+        ],
+      },
+    });
+  });
+  await page.route(catalogFiles, (route) =>
+    route.fulfill({
+      body: readFileSync('tests/fixtures/catalog/mimo.yaml', 'utf8'),
+      contentType: 'text/plain',
+    }),
   );
   await page.goto(
     site(`en/models/recipe?modelId=${model.name}&recipeId=${variant.id}`),

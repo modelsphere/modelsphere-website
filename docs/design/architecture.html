@@ -75,7 +75,7 @@ td{overflow-wrap:anywhere;min-width:115px}
 <main>
 <section id="s1"><div class="rail"><span class="num">01</span><span class="tag">当前决策<br />DECISION</span></div><div class="body"><h2 class="sec">一个 Docusaurus 站点，Git 内容发布，Catalog 独立取数</h2>
 <p>门户、博客、社区和开发者文档使用一个 Docusaurus + React + TypeScript 应用。门户与 Catalog 使用自定义 React 页面，博客由 Markdown/Git 维护，文档采用标准侧栏与正文布局。所有网站内容统一生成静态文件，封装一个 Nginx 镜像，部署到现有 Kubernetes。</p>
-<p>Catalog 模型、配方、测评与历史仍由源系统维护。首期按用户决定直接读取公开 GitHub Pages / raw GitHub，来源地址集中配置，后续再接自有服务。内容更新与网站代码发布可以分开；不嵌入 <code>&lt;model-catalog&gt;</code> 或 iframe。</p>
+<p>Catalog 模型、配方、测评与历史仍由源系统维护。官网从同源 <code>/model-catalog/</code> 入口读取数据。只读服务和 Git 历史由同一个 <code>catalog-mirror</code> 镜像交付，无需数据卷。内容更新与网站代码发布可以分开；不嵌入 <code>&lt;model-catalog&gt;</code> 或 iframe。</p>
 <div class="note ok"><span class="lbl">已确认的范围</span><p>博客首期通过 Markdown/Git 发布。无需内容管理后台、数据库、素材上传服务或自建发布队列。文档内容仓库可以独立，但文档网页与门户属于同一个部署产物。</p></div>
 <p>当前仓库已本地实现首页、博客、文档试点与 Catalog 公开源接入。本图仍包含后续目标；真实内容同步与生产部署尚未实施，远程 CI 未验证。Catalog 数据边界见 <a href="../development/catalog-implementation.md">信息可靠性清单</a>。</p>
 <div class="tw"><table><thead><tr><th>职责</th><th>技术</th><th>边界</th></tr></thead>
@@ -88,7 +88,7 @@ td{overflow-wrap:anywhere;min-width:115px}
 <section id="s2"><div class="rail"><span class="num">02</span><span class="tag">输入与归属<br />OWNERSHIP</span></div><div class="body"><h2 class="sec">内容分来源维护，网站合为一个发布版本</h2><div class="tw"><table><thead><tr><th>输入</th><th>维护方式</th><th>更新如何生效</th></tr></thead>
 <tbody><tr><td>门户文案、页面配置、博客与图片</td><td>网站仓库提交</td><td>网站 PR 检查、合并、全站构建发布</td></tr>
 <tr><td>开发者文档</td><td>独立 Markdown 仓库</td><td>更新网站锁定文件中的完整 commit，重新构建全站</td></tr>
-<tr><td>Catalog 实时数据</td><td>Catalog 维护方</td><td>首期读取公开目录；不新增同步或推送链路</td></tr>
+<tr><td>Catalog 实时数据</td><td>Catalog 维护方</td><td>Docker Hub 发布只读目录镜像，服务器默认从腾讯云拉取</td></tr>
 <tr><td>Catalog 无脚本基线</td><td>网站锁定数据版本及 hash</td><td>网站构建时导入；显示版本与时间</td></tr>
 <tr><td>品牌 tokens 与组件</td><td>网站代码仓库</td><td>单一来源，不因框架变化重写视觉值</td></tr></tbody>
 </table></div>
@@ -176,9 +176,9 @@ td{overflow-wrap:anywhere;min-width:115px}
 </table></div></div></section>
 <section id="s8"><div class="rail"><span class="num">08</span><span class="tag">生产部署<br />DEPLOYMENT</span></div><div class="body"><h2 class="sec">生产仅运行静态网站，复用已有基础设施</h2><div class="tw"><table><thead><tr><th>组成</th><th>职责</th><th>待核验</th></tr></thead>
 <tbody><tr><td>Nginx 网站镜像</td><td>提供 Docusaurus build/，非 root，无数据库密钥</td><td>实际生成文件布局、直达路由、404、缓存</td></tr>
-<tr><td>Ingress 与 TLS</td><td>统一站点入口，可转发同源 /catalog-data/</td><td>正式域名、路由、集群配置</td></tr>
+<tr><td>Ingress 与 TLS</td><td>统一站点入口，转发同源 /model-catalog/ 到 127.0.0.1:18081</td><td>正式域名、路由、集群配置</td></tr>
 <tr><td>CI 与受控预览</td><td>GitHub Actions 文档试点检查已配置；全站流水线后续扩展</td><td>远程运行、仓库权限、预览保护</td></tr>
-<tr><td>Catalog 数据托管</td><td>版本化静态文件或只读接口</td><td>数据协议、同步方式、维护方和 CORS</td></tr>
+<tr><td>Catalog 数据托管</td><td>catalog-mirror 单镜像只读接口</td><td>数据协议、同步方式、维护方和 CORS</td></tr>
 <tr><td>私有镜像与产物归档</td><td>发布追溯和恢复</td><td>现有镜像仓库、保留策略</td></tr></tbody>
 </table></div>
 <p>首期不新增 PostgreSQL、Redis、对象存储上传服务或常驻发布消费者。图片随 Git 和构建交付；后续存在真实大文件需求时再接独立存储，不能预设某种存储协议。</p>

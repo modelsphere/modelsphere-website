@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 
-registry=crpi-m351n5ri6g6oankf.cn-beijing.personal.cr.aliyuncs.com
-image=${IMAGE:-$registry/ct-modelsphere/modelsphere-website:production}
+image_prefix=${IMAGE_PREFIX:-modelsphere.tencentcloudcr.com/4pdosc}
+image=${IMAGE:-${image_prefix%/}/modelsphere-website:production}
 # These links preserve the certificate manager's original filenames and renewal symlinks.
 tls_paths=/etc/modelsphere-website/tls-paths
 tls_dir=${TLS_DIR:-/etc/letsencrypt/live/modelsphere.tech}

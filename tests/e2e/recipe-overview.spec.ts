@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -15,54 +16,48 @@ async function mount(page: Page, catalog = parseCatalog(baseline)) {
   const recipe = catalog.models
     .find((m) => m.name === 'glm5.3')!
     .variants.find((v) => v.id === id)!;
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('index-v2.json'))
-        return route.fulfill({ json: catalog });
-      if (route.request().url().endsWith('.history.json'))
-        return route.fulfill({
-          json: {
-            model: 'glm5.3',
-            id,
-            path: recipe.path,
-            revisions: [
-              {
-                version: recipe.version,
-                releaseDate: recipe.releaseDate,
-                commit: recipe.commit,
-                digest: recipe.digest,
-                subject: 'Current recipe',
-              },
-              {
-                version: '0.9.0',
-                releaseDate: '2026-09-01',
-                commit: 'a'.repeat(40),
-                digest: digest(oldYaml),
-                subject: 'Old recipe',
-              },
-            ],
-          },
-        });
-      return route.abort();
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('.yaml'))
-        return route.fulfill({
-          body: route
-            .request()
-            .url()
-            .includes('/' + 'a'.repeat(40) + '/')
-            ? oldYaml
-            : yaml,
-          contentType: 'text/plain',
-        });
-      return route.abort();
-    },
-  );
+  await page.route(catalogMetadata, (route) => {
+    if (route.request().url().endsWith('index-v2.json'))
+      return route.fulfill({ json: catalog });
+    if (route.request().url().endsWith('.history.json'))
+      return route.fulfill({
+        json: {
+          model: 'glm5.3',
+          id,
+          path: recipe.path,
+          revisions: [
+            {
+              version: recipe.version,
+              releaseDate: recipe.releaseDate,
+              commit: recipe.commit,
+              digest: recipe.digest,
+              subject: 'Current recipe',
+            },
+            {
+              version: '0.9.0',
+              releaseDate: '2026-09-01',
+              commit: 'a'.repeat(40),
+              digest: digest(oldYaml),
+              subject: 'Old recipe',
+            },
+          ],
+        },
+      });
+    return route.abort();
+  });
+  await page.route(catalogFiles, (route) => {
+    if (route.request().url().endsWith('.yaml'))
+      return route.fulfill({
+        body: route
+          .request()
+          .url()
+          .includes('/' + 'a'.repeat(40) + '/')
+          ? oldYaml
+          : yaml,
+        contentType: 'text/plain',
+      });
+    return route.abort();
+  });
 }
 
 const overview = (page: Page) => page.locator('header[aria-label="配方概览"]');

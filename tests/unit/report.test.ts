@@ -122,8 +122,8 @@ describe('original report loading', () => {
       undefined,
       secondReport,
     );
-    expect(fetch.mock.calls[0][0]).toContain(
-      `/${baseline.commit}/models/mimo-v2.5/${secondReport}`,
+    expect(fetch.mock.calls[0][0]).toBe(
+      `https://modelsphere.tech/model-catalog/raw/${baseline.commit}/models/mimo-v2.5/${secondReport}`,
     );
   });
 
@@ -148,8 +148,8 @@ describe('original report loading', () => {
     await expect(loadReportDocument(recipe, baseline.commit)).resolves.toBe(
       html,
     );
-    expect(fetch.mock.calls[0][0]).toContain(
-      `/${baseline.commit}/models/mimo-v2.5/mimo-v2.5-h100-report.html`,
+    expect(fetch.mock.calls[0][0]).toBe(
+      `https://modelsphere.tech/model-catalog/raw/${baseline.commit}/models/mimo-v2.5/mimo-v2.5-h100-report.html`,
     );
   });
   it('rejects failed requests and incomplete documents instead of masking load errors as language fallback', async () => {

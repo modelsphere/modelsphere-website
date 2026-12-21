@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import baseline from '../../content/catalog/baseline.json';
@@ -15,29 +16,24 @@ async function mockSources(
   page: Page,
   catalog: Catalog = parseCatalog(baseline),
 ) {
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('index-v2.json'))
-        return route.fulfill({ json: catalog });
-      if (route.request().url().endsWith('.history.json'))
-        return route.fulfill({
-          json: {
-            model: model.name,
-            id: recipe.id,
-            path: recipe.path,
-            revisions: [],
-          },
-        });
-      return route.abort();
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) =>
-      route.request().url().endsWith('.yaml')
-        ? route.fulfill({ body: yaml, contentType: 'text/plain' })
-        : route.abort(),
+  await page.route(catalogMetadata, (route) => {
+    if (route.request().url().endsWith('index-v2.json'))
+      return route.fulfill({ json: catalog });
+    if (route.request().url().endsWith('.history.json'))
+      return route.fulfill({
+        json: {
+          model: model.name,
+          id: recipe.id,
+          path: recipe.path,
+          revisions: [],
+        },
+      });
+    return route.abort();
+  });
+  await page.route(catalogFiles, (route) =>
+    route.request().url().endsWith('.yaml')
+      ? route.fulfill({ body: yaml, contentType: 'text/plain' })
+      : route.abort(),
   );
 }
 

@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import baseline from '../../content/catalog/baseline.json';
@@ -22,26 +23,22 @@ function gate() {
 }
 
 async function mockSources(page: Page, pending: Promise<void>, fail = false) {
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    async (route) => {
-      if (route.request().url().endsWith('index-v2.json')) {
-        await pending;
-        return fail ? route.abort() : route.fulfill({ json: baseline });
-      }
-      return route.fulfill({
-        json: {
-          model: model.name,
-          id: recipe.id,
-          path: recipe.path,
-          revisions: [],
-        },
-      });
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) => route.fulfill({ body: yaml, contentType: 'text/plain' }),
+  await page.route(catalogMetadata, async (route) => {
+    if (route.request().url().endsWith('index-v2.json')) {
+      await pending;
+      return fail ? route.abort() : route.fulfill({ json: baseline });
+    }
+    return route.fulfill({
+      json: {
+        model: model.name,
+        id: recipe.id,
+        path: recipe.path,
+        revisions: [],
+      },
+    });
+  });
+  await page.route(catalogFiles, (route) =>
+    route.fulfill({ body: yaml, contentType: 'text/plain' }),
   );
 }
 
@@ -148,7 +145,7 @@ for (const kind of ['model', 'recipe'] as const)
         // Role/text selectors skip noscript, even with browser scripts disabled.
         await expect(page.locator('main noscript a')).toHaveAttribute(
           'href',
-          'https://modelsphere.github.io/model-catalog/',
+          'https://modelsphere.tech/model-catalog/',
         );
         await expect(page.locator('main noscript a')).toHaveText(
           locale === 'en' ? 'Read the source catalog' : '阅读原始目录',
