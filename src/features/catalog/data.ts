@@ -387,6 +387,20 @@ export function stats(c: Catalog) {
       .join(' · '),
   };
 }
+
+async function recipeSha256(text: string) {
+  const data = new TextEncoder().encode(text);
+  const subtle = globalThis.crypto?.subtle;
+  if (typeof subtle?.digest === 'function')
+    return new Uint8Array(await subtle.digest('SHA-256', data));
+
+  // Browsers omit SubtleCrypto on non-loopback HTTP origins.
+  const { sha256 } = await import('@noble/hashes/sha2.js').catch(() => {
+    throw new Error('当前环境不能校验配方，请通过来源链接阅读');
+  });
+  return sha256(data);
+}
+
 export async function loadYaml(
   v: Variant,
   signal?: AbortSignal,
@@ -397,17 +411,10 @@ export async function loadYaml(
     commit ? rawUrl(commit, v.path) : fileUrl(v.path),
     signal,
   );
-  if (!crypto.subtle)
-    throw new Error('当前环境不能校验配方，请通过来源链接阅读');
-  const bytes = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(text),
-  );
+  const bytes = await recipeSha256(text);
   const actual =
     'sha256:' +
-    Array.from(new Uint8Array(bytes), (b) =>
-      b.toString(16).padStart(2, '0'),
-    ).join('');
+    Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   if (actual !== expected)
     throw new Error('配方校验值与目录不一致，请重新加载目录');
   return text;
