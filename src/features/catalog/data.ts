@@ -141,11 +141,19 @@ function encodedPath(path: string) {
     throw new Error('文件路径无效');
   return path.split('/').map(encodeURIComponent).join('/');
 }
+// Keep canonical links for SSR. Browser requests go to this deployment,
+// including the develop server's port, instead of the public production host.
+function catalogBase(url: string) {
+  return typeof window === 'undefined'
+    ? url
+    : new URL(new URL(url).pathname, window.location.origin).href;
+}
 export const fileUrl = (path: string) =>
-  new URL(encodedPath(path), config.baseUrl).href;
+  new URL(encodedPath(path), catalogBase(config.baseUrl)).href;
 export const rawUrl = (commit: string, path: string) => {
   if (!sha.safeParse(commit).success) throw new Error('来源提交无效');
-  return new URL(`${commit}/${encodedPath(path)}`, config.rawBase).href;
+  return new URL(`${commit}/${encodedPath(path)}`, catalogBase(config.rawBase))
+    .href;
 };
 export const sourceUrl = (v: Variant) =>
   v.commit
@@ -176,9 +184,7 @@ export async function requestText(
 }
 export async function loadCatalog(signal?: AbortSignal) {
   const catalog = parseCatalog(
-    JSON.parse(
-      await requestText(new URL('index-v2.json', config.baseUrl).href, signal),
-    ),
+    JSON.parse(await requestText(fileUrl('index-v2.json'), signal)),
   );
   versions.set(catalog.commit, catalog);
   return catalog;

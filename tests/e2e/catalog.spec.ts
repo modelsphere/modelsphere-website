@@ -1797,7 +1797,7 @@ for (const width of [320, 1440])
       `/models/recipe?modelId=mimo-v2.5&recipeId=${variant.id}&dataVersion=${baseline.commit}&tab=performance`,
     );
     expect((await request).url()).toBe(
-      `https://modelsphere.tech/model-catalog/raw/${baseline.commit}/models/mimo-v2.5/mimo-v2.5-h100-report.html`,
+      `${new URL(page.url()).origin}/model-catalog/raw/${baseline.commit}/models/mimo-v2.5/mimo-v2.5-h100-report.html`,
     );
     const frame = page.locator('iframe[title="原始性能对照报告"]');
     await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
@@ -2008,7 +2008,7 @@ test('history opens the exact configuration and keeps reports bound to their mea
     }),
   );
   await page.route(
-    `https://modelsphere.tech/model-catalog/raw/${oldCommit}/${variant.path}`,
+    `**/model-catalog/raw/${oldCommit}/${variant.path}`,
     (route) => route.fulfill({ body: oldYaml, contentType: 'text/plain' }),
   );
   const returnTo = '/models?q=mimo&layout=table&page=2';
