@@ -42,14 +42,14 @@ flowchart TD
 | 状态                                                  | 含义                     | 能否开始正式验收     |
 | ----------------------------------------------------- | ------------------------ | -------------------- |
 | 功能 PR 的 CI 通过                                    | 该 PR 的候选代码检查通过 | 等待合并及测试部署   |
-| `develop` 合并提交的镜像发布成功                      | 阿里云已有新镜像         | 等待服务器拉取并切换 |
+| `develop` 合并提交的镜像发布成功                      | Docker Hub 已有新镜像    | 等待服务器拉取并切换 |
 | 测试站 `/version.json` 与目标 `develop` 提交 SHA 一致 | 测试环境已经运行目标代码 | 可以验收             |
 
-镜像发布后，服务器通常还需几分钟完成检查、拉取和切换。**以实际版本为准，不以等待时间、镜像标签名或 Actions 总体绿勾判断测试环境已更新。**
+Docker Hub 推送成功后，腾讯云和公司 Harbor 的镜像同步、服务器拉取和容器切换都可能有延迟。**以实际版本为准，不以等待时间、镜像标签名或 Actions 总体绿勾判断测试环境已更新。**
 
 确认方法：
 
-1. 在 `develop` 合并提交对应的 Actions 中，确认 **Publish develop image to Aliyun ACR** 成功。
+1. 在 `develop` 合并提交对应的 Actions 中，确认 **Publish develop image to Docker Hub** 成功。
 2. 展开 **Verify published image manifests**，找到 `sha-<完整提交 SHA>` 标签。
 3. 打开测试站 `http://服务器IP:40211/version.json`，确认 `commit` 与该 SHA 一致。
 
@@ -71,7 +71,7 @@ curl --noproxy '*' -fsS http://127.0.0.1:40211/version.json
 | 创建发布 PR  | 发布负责人         | `base: main`、`compare: develop`                           | PR 描述包含改动列表、测试地址、验收 SHA 和结果   |
 | 发布审查     | 审查者、发布负责人 | 检查完整发布差异、CI 和验收记录                            | 满足分支保护规则，发布范围没有未验收内容         |
 | 合并发布     | 有合并权限的成员   | 在 GitHub 合并 `develop → main`                            | 不直接 push、强制 push 或绕过保护规则            |
-| 上线确认     | 发布负责人         | 跟进 **Publish production image to Aliyun ACR** 并检查主站 | 主站版本与本次 `main` 合并提交一致，关键页面正常 |
+| 上线确认     | 发布负责人         | 跟进 **Publish production image to Docker Hub** 并检查主站 | 主站版本与本次 `main` 合并提交一致，关键页面正常 |
 
 **推荐发布期间暂停向 develop 合入其他 PR。** 若创建发布 PR 后 `develop` 又有新提交，原验收不能自动覆盖新提交；必须确认新差异并对新的目标版本重新验收后，才能合并发布。
 
@@ -81,7 +81,7 @@ curl --noproxy '*' -fsS http://127.0.0.1:40211/version.json
 
 主站可以通过 [version.json](https://modelsphere.tech/version.json) 核对版本。测试站应与验收时的 **develop SHA** 比较，主站应与本次发布的 **main SHA** 比较；两次合并产生的 SHA 可以不同。
 
-正式镜像与测试镜像位于同一 ACR 仓库。正式服务器跟踪 `:production`，回滚可使用 `:production-sha-<完整 main SHA>`。服务器安装与验收见[正式服务器部署](infra/deploy/README.md)。
+正式镜像与测试镜像都推送到 Docker Hub 的 `4pdosc/modelsphere-website`，服务器默认从 `modelsphere.tencentcloudcr.com/4pdosc/modelsphere-website` 拉取。正式服务器跟踪 `:production`，回滚可使用 `:production-sha-<完整 main SHA>`。服务器安装与验收见[正式服务器部署](infra/deploy/README.md)。
 
 ## 5. PR 中写什么
 
@@ -104,7 +104,7 @@ curl --noproxy '*' -fsS http://127.0.0.1:40211/version.json
 | 问题                           | 处理方式                                                                                                                    |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | PR 或合并提交 CI 失败          | 开发者检查失败日志并修复；失败的候选不视为已经提测或上线                                                                    |
-| 镜像已发布，但测试站版本未变化 | 检查测试服务器的自动更新日志，不反复合并无关提交触发发布                                                                    |
+| 镜像已发布，但测试站版本未变化 | 先确认测试服务器使用的新镜像源已同步目标提交，再查看自动更新日志                                                            |
 | 测试验收未通过                 | 修复后重新合入 `develop`，确认新版本后再验收                                                                                |
 | 正式发布失败                   | 发布负责人先核对主站实际版本和 Actions 失败步骤；基础设施暂态故障可重试对应失败任务，代码问题走修复流程                     |
 | 上线后发现问题                 | 新建修复或撤销改动的功能 PR，先合入 `develop` 验收，再通过 `develop → main` 发布；不直接修改服务器静态文件或强制重写 `main` |

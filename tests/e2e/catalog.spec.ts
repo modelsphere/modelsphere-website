@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -24,45 +25,38 @@ async function selectFamily(page: Page, family: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    (route) => {
-      const url = route.request().url();
-      if (url.endsWith('index-v2.json'))
-        return route.fulfill({ json: baseline });
-      if (url.endsWith('.history.json'))
-        return route.fulfill({
-          json: {
-            model: m.name,
-            id: variant.id,
-            path: variant.path,
-            revisions: [
-              {
-                version: variant.version,
-                commit: variant.commit,
-                digest: variant.digest,
-                releaseDate: variant.releaseDate,
-                subject: 'Published source revision',
-              },
-            ],
-          },
-        });
-      return route.abort();
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('.yaml'))
-        return route.fulfill({ body: yaml, contentType: 'text/plain' });
-      if (route.request().url().endsWith('mimo-v2.5-h100-report.html'))
-        return route.fulfill({
-          body: report,
-          contentType: 'text/html',
-        });
-      return route.abort();
-    },
-  );
+  await page.route(catalogMetadata, (route) => {
+    const url = route.request().url();
+    if (url.endsWith('index-v2.json')) return route.fulfill({ json: baseline });
+    if (url.endsWith('.history.json'))
+      return route.fulfill({
+        json: {
+          model: m.name,
+          id: variant.id,
+          path: variant.path,
+          revisions: [
+            {
+              version: variant.version,
+              commit: variant.commit,
+              digest: variant.digest,
+              releaseDate: variant.releaseDate,
+              subject: 'Published source revision',
+            },
+          ],
+        },
+      });
+    return route.abort();
+  });
+  await page.route(catalogFiles, (route) => {
+    if (route.request().url().endsWith('.yaml'))
+      return route.fulfill({ body: yaml, contentType: 'text/plain' });
+    if (route.request().url().endsWith('mimo-v2.5-h100-report.html'))
+      return route.fulfill({
+        body: report,
+        contentType: 'text/html',
+      });
+    return route.abort();
+  });
 });
 for (const width of [390, 1440])
   test(`catalog always hides deprecated records without a switch at ${width}px`, async ({
@@ -1803,7 +1797,7 @@ for (const width of [320, 1440])
       `/models/recipe?modelId=mimo-v2.5&recipeId=${variant.id}&dataVersion=${baseline.commit}&tab=performance`,
     );
     expect((await request).url()).toBe(
-      `https://raw.githubusercontent.com/modelsphere/model-catalog/${baseline.commit}/models/mimo-v2.5/mimo-v2.5-h100-report.html`,
+      `https://modelsphere.tech/model-catalog/raw/${baseline.commit}/models/mimo-v2.5/mimo-v2.5-h100-report.html`,
     );
     const frame = page.locator('iframe[title="原始性能对照报告"]');
     await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
@@ -2013,8 +2007,9 @@ test('history opens the exact configuration and keeps reports bound to their mea
       },
     }),
   );
-  await page.route(`**/${oldCommit}/**/*.yaml`, (route) =>
-    route.fulfill({ body: oldYaml, contentType: 'text/plain' }),
+  await page.route(
+    `https://modelsphere.tech/model-catalog/raw/${oldCommit}/${variant.path}`,
+    (route) => route.fulfill({ body: oldYaml, contentType: 'text/plain' }),
   );
   const returnTo = '/models?q=mimo&layout=table&page=2';
   await page.goto(
@@ -2392,7 +2387,7 @@ test('static HTML contains the entire baseline and parameter detail routes work 
   ).toBeVisible();
   await expect(
     page.getByRole('link', { name: '阅读原始目录', exact: true }),
-  ).toHaveAttribute('href', 'https://modelsphere.github.io/model-catalog/');
+  ).toHaveAttribute('href', 'https://modelsphere.tech/model-catalog/');
   await context.close();
 });
 
@@ -2468,13 +2463,11 @@ test('statistics follow live measurements and show missing gains without invente
 test('inconsistent configuration bytes and unreadable reports do not become verified facts', async ({
   page,
 }) => {
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (r) =>
-      r.fulfill({
-        body: 'wrong configuration bytes',
-        contentType: 'text/plain',
-      }),
+  await page.route(catalogFiles, (r) =>
+    r.fulfill({
+      body: 'wrong configuration bytes',
+      contentType: 'text/plain',
+    }),
   );
   await page.goto(`/models/recipe?modelId=mimo-v2.5&recipeId=${variant.id}`);
   await expect(page.getByRole('alert')).toContainText('校验值与目录不一致');

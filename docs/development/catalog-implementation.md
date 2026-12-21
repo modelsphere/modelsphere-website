@@ -2,7 +2,7 @@
 
 核对日期：2026-10-22。设计来源：Stitch 项目 `3601238558355976464`，用户确认的“模型目录-更新”，screen `5532569258885020735`。原稿只作为视觉参考，不能作为模型、认证或性能的事实来源。
 
-审阅入口：[公开索引](https://modelsphere.github.io/model-catalog/index-v2.json)、[源仓库固定提交](https://github.com/modelsphere/model-catalog/tree/5b668ff2bfd5459ff01d3be6e26cdeac1b037f60)、[本轮设计来源](../design/sources/stitch-catalog.json)。
+审阅入口：[官网索引](https://modelsphere.tech/model-catalog/index-v2.json)、[源仓库固定提交](https://github.com/modelsphere/model-catalog/tree/5b668ff2bfd5459ff01d3be6e26cdeac1b037f60)、[本轮设计来源](../design/sources/stitch-catalog.json)。
 
 ## 当前交付范围
 
@@ -28,7 +28,7 @@
 - 切换 Tab 保留 `version` 与选中的 `report`，并通过历史记录保留目录快照和返回筛选条件，不重载目录、配置或已打开的报告。报告首次打开才加载，并按所选目录中的优化配方解析最新测量版本及关联报告；配置历史 `version` 不作为报告版本选择，页面明确显示实际测量版本。没有报告时仍保留 Tab 并显示空态。
 - 报告语言跟随门户：兼容 `autotune-report-data` 的报告优先选择门户语言，仅调整初始化语言，保留原始比较数据和脚本。缺少对应语言、旧版 HTML 或元数据损坏时继续显示原报告；无法匹配语言时显示回退提示。全屏报告保留当前报告语言；iframe 始终只授予 `allow-scripts`。
 - 官网导航、首页 Catalog 入口和 Footer 进入站内目录；公共 Header/Footer 和双主题延续现有实现。
-- 不修改 model-catalog 的源文件、生成程序或发布流水线，不创建自托管数据服务，不增加数据库和写入接口。
+- `model-catalog` 仓库发布 `4pdosc/catalog-mirror:production` 到 Docker Hub。服务器默认从 `modelsphere.tencentcloudcr.com/4pdosc/catalog-mirror:production` 拉取，官网经同源入口只读访问。目录服务与 Git 历史在同一镜像内，无需数据卷。官网镜像不包含 Git 数据或写入凭据。
 
 ## 一、明确记录、有可核查来源的信息
 
@@ -114,9 +114,17 @@
 
 ## 数据获取与更新
 
-`content/catalog/source.json` 集中配置公开 baseUrl、repository 和 rawBase。浏览器读取索引；配方按其不可变 commit 获取并验证摘要；历史清单在读取后截取到索引所列 digest；报告按目录 commit 读取完整 HTML，通过隔离 iframe 展示；与目录同源时也不授予 allow-same-origin。源码和原始报告仍链接公开上游。公开源可能不可达或受其缓存影响，不承诺即时同步或国内可用性。
+`content/catalog/source.json` 统一配置浏览器访问的绝对地址。官网使用同源请求，本地预览和测试站跨域读取同一只读入口。
 
-构建基线只服务初始 HTML 和显式降级，文件来源和摘要独立记录，不作为第二套人工维护的权威目录。未来自托管可切换数据配置；也可把目录 UI 迁移到 model-catalog，再让官网入口跳转，本期不实施这些未来部署工作。
+| 配置 | 请求路径 | 版本约束 |
+| --- | --- | --- |
+| `baseUrl` | `https://modelsphere.tech/model-catalog/` 下的 `index-v2.json` 和 `models/<model>/<id>.history.json` | 校验历史清单归属，截取到所选配方的 digest |
+| `rawBase` | `https://modelsphere.tech/model-catalog/raw/<commit>/models/<model>/<file>` | YAML 使用配方或历史修订的提交，并校验原始文件摘要。HTML 报告使用所选目录的提交 |
+| `repository` | `https://github.com/modelsphere/model-catalog` | 用于查看源码、提交及贡献链接 |
+
+报告按文本读取，在隔离 iframe 中展示，不授予 `allow-same-origin`。首次切换前按[部署说明](../../infra/deploy/README.md)手动执行 `bash infra/deploy/check-catalog.sh`，确认公网入口可返回目录索引、历史清单、固定提交的 YAML 和 HTML 后再发布官网。后续更新目录镜像无需重新构建官网。
+
+构建基线只用于初始 HTML 和显式降级。`baseline-source.json` 保留采集时的公开地址与摘要，运行时不使用它选择数据源。
 
 ## 验证与发布边界
 

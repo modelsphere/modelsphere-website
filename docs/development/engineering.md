@@ -11,7 +11,7 @@
 
 官网采用 Docusaurus + React + TypeScript。门户页面与 Model Catalog 使用自定义 React 组件；博客通过 Markdown/Git 编辑发布；开发者文档从独立 Markdown 仓库同步指定 commit，进入同一站点的 `/docs` 栏目。
 
-门户、博客、文档统一构建为静态文件，通过 GitHub Actions 将 `main` 的正式镜像推送到阿里云个人版 ACR，由服务器更新器拉取后通过 Nginx 提供 `https://modelsphere.tech/`。GitHub Pages 不再自动发布；Nginx 镜像同时用于本地和 CI 验收，Kubernetes 保留为后续迁移选项。Catalog 首期按用户决定由浏览器直接读取公开 Model Catalog，来源地址集中配置，数据更新不要求重新发布网站。首期没有内容后台、数据库、对象存储上传流程或自建发布任务队列。
+门户、博客、文档统一构建为静态文件，通过 GitHub Actions 将 `main` 的正式镜像推送到 Docker Hub。服务器更新器默认从腾讯云拉取镜像，通过 Nginx 提供 `https://modelsphere.tech/`。GitHub Pages 不再自动发布；Nginx 镜像同时用于本地和 CI 验收，Kubernetes 保留为后续迁移选项。浏览器从官网域名下的只读 Model Catalog 入口读取目录，来源地址集中配置，数据更新不要求重新发布网站。首期没有内容后台、数据库、对象存储上传流程或自建发布任务队列。
 
 本文件只保留当前规则。博客实现及内容维护见[博客功能说明](blog-implementation.md)，Catalog 公开数据接入和信息边界见[目录实施清单](catalog-implementation.md)。文档栏目已建立应用、构建脚本、本地 Nginx 验证与 CI 配置；文档范围以[文档栏目实施方案](docs-implementation.md)为准。下列全站目录、命令和部署参数仍包含后续契约，不表示真实内容同步、远程 CI 或生产环境已经完成。
 
@@ -25,7 +25,7 @@
 | G04 | 开发者文档独立内容仓库、统一网站构建 | 固定完整 commit，同步为只读构建输入；内容独立维护不等于独立部署 |
 | G05 | PR 检查和预览，合并后构建正式候选 | 对实际合并 SHA 重新验证，按 digest 提升同一候选镜像；失败保留旧站 |
 | G06 | Catalog 数据独立更新 | 自定义界面覆盖源功能；不嵌入 `<model-catalog>` 或 iframe |
-| G07 | 字体、脚本和搜索自托管；Catalog 首期例外 | Catalog 直接使用公开 GitHub Pages/raw GitHub，后续再接自有服务 |
+| G07 | 字体、脚本、搜索和 Catalog 自托管 | Catalog 通过官网域名下的 `/model-catalog/` 独立提供数据 |
 | G08 | 静态站点明确能力边界 | 无逐请求服务端渲染；Catalog 最新详情依赖 JavaScript；博客和文档正文无脚本可读 |
 | G09 | 中文与英文统一构建 | 中文无路由前缀，英文位于 `/en/`；首次访问按浏览器语言选择并记住手动偏好，显式英文 URL 优先；界面、文档和博客翻译随 Git 维护 |
 
@@ -146,13 +146,13 @@ Docusaurus blog 插件负责文章详情与正文；通过 `blogListComponent` �
 
 ### 5.1 数据与版本
 
-- 本期数据源为现有公开 Model Catalog；集中配置 `content/catalog/source.json`，不改变上游汇总和发布链路，不新增同步流水线、数据库或自托管数据服务。
-- 索引直接读取 `index-v2.json`；配方按 commit 获取并校验 digest；历史清单校验归属并截取到所选配方 digest；报告读取固定目录 commit 的 HTML，仅解析白名单 JSON 字段，不执行上游脚本。
+- 官网在 `content/catalog/source.json` 配置目录和原始文件的读取地址。独立发布的 `catalog-mirror` 将只读服务与 Git 历史封装在同一镜像内，无需数据卷。GitHub 仍提供源码和贡献链接。
+- 索引直接读取 `index-v2.json`；配方按 commit 获取并校验 digest；历史清单校验归属并截取到所选配方 digest；报告读取固定目录 commit 的 HTML，仅在隔离 iframe 中运行报告脚本。
 - 目录先使用构建基线输出 HTML，再读取当前数据；失败保留标明版本的基线。公开源没有任意历史目录完整快照接口，固定版本仅在基线、当前和当前访问会话缓存可用时提供；不可用明确报错，不切到其他版本。
 - 列表跳转详情保留 `dataVersion`；查询请求取消和归属校验防止乱序覆盖。数据来源版本与官网代码版本分别记录，不伪造 `current.json/releases` 已部署能力。
 - 配方卡片以配方 ID 为标题并进入配方详情，独立模型字段进入模型详情；模型视图使用独立模型卡片，展示模型简介、全部配方及“调优配方最佳提升”和对应 baseline、负载、测量版本。排序仅按来源记录值，无值置后，并非统一吞吐性能排名；模型最佳提升只描述具体调优记录，不作为模型通用性能。统计口径与五张统计卡以信息可靠性清单为准。
 - 来源、缺省、缺失与具体字段的限制见 [信息可靠性清单](catalog-implementation.md)。
-- 后续可切换到自托管数据源，也可改版独立 model-catalog 并由官网直接跳转；本期不预建这些服务。
+- 首次启用前先部署目录镜像和入口，手动执行 `bash infra/deploy/check-catalog.sh`，通过后再发布官网。参见[部署说明](../../infra/deploy/README.md)。
 
 ### 5.2 静态详情路由
 
@@ -222,14 +222,14 @@ interface SiteReleaseManifest {
 
 | 工作负载 | 首期职责 |
 | --- | --- |
-| 阿里云个人版 ACR | 保存 `:production` 和 `:production-sha-<完整 main SHA>` 正式镜像 |
+| Docker Hub 的 `4pdosc/modelsphere-website` | 保存 `:production` 和 `:production-sha-<完整 main SHA>` 正式镜像 |
 | 正式服务器 Nginx | 提供已验证的 Docusaurus `build/`；容器仅发布本机 18443，由公网入口提供域名、HTTPS 与 HTTP 404 |
 | 验收 Nginx | 非 root，提供同一产物，支持根路径与项目路径 |
 | 后续 Ingress | 迁移 Kubernetes 后配置域名、TLS 与入口 |
 | CI 构建与预览 | 安装锁定依赖、固定内容同步、校验、构建和候选部署；凭据不进入镜像 |
 | Catalog 数据托管 | 独立版本化文件或只读接口；来源、同步方式和维护方实施前核验 |
 
-正式发布地址为 `https://modelsphere.tech/`。`main` 通过质量、浏览器与 HTTPS 更新器验收后，将同一份 release/content 产物打包，推送到 `crpi-m351n5ri6g6oankf.cn-beijing.personal.cr.aliyuncs.com/ct-modelsphere/modelsphere-website`。发布任务串行运行并核对候选仍是当前分支提交；服务器更新器拉取 `:production`，验证 TLS 和 `/version.json` 后切换，失败恢复旧容器。CI 保留 `Pages site` 检查名称和正式域名验收，不再上传或部署 Pages，也不需要 Pages 写权限。镜像发布与服务器上线分别确认，以目标入口实际返回的 `main` SHA、路由、资源和 HTTP 404 为准。支持手动运行 main 重试，以及按 `:production-sha-<完整 main SHA>` 临时固定版本；常规修复或回退仍通过 PR 重新发布。服务器安装、证书与更新配置见[正式服务器部署](../../infra/deploy/README.md)，无需 Node.js 生产服务。
+正式发布地址为 `https://modelsphere.tech/`。`main` 通过质量、浏览器与 HTTPS 更新器验收后，将同一份 release/content 产物打包，推送到 Docker Hub 的 `4pdosc/modelsphere-website`。发布任务串行运行并核对候选仍是当前分支提交。腾讯云和公司 Harbor 的同步可能有延迟。服务器更新器默认拉取 `modelsphere.tencentcloudcr.com/4pdosc/modelsphere-website:production`，验证 TLS 和 `/version.json` 后切换，失败恢复旧容器。CI 保留 `Pages site` 检查名称和正式域名验收，不再上传或部署 Pages，也不需要 Pages 写权限。镜像发布与服务器上线分别确认，以目标入口实际返回的 `main` SHA、路由、资源和 HTTP 404 为准。支持手动运行 main 重试，以及按 `:production-sha-<完整 main SHA>` 临时固定版本；常规修复或回退仍通过 PR 重新发布。服务器安装、证书与更新配置见[正式服务器部署](../../infra/deploy/README.md)，无需 Node.js 生产服务。
 
 从 Pages 迁移时，由运维先验证服务器入口的 TLS 和目标 `/version.json`，再手动调整 A、AAAA、CNAME 及 `www` 等实际使用的 DNS 记录。停止 Pages 流水线或切换 DNS 不会自动取消发布现有 Pages；DNS 缓存期内保留旧站，待服务器入口稳定后，再按需要手动取消发布。服务器和 DNS 操作独立于仓库代码变更。
 
@@ -286,6 +286,6 @@ interface SiteReleaseManifest {
 
 ## 10 待接入参数
 
-Node/pnpm/框架精确版本及 `SITE_BUILD_TARGET`、`DOCS_SOURCE_MODE`、`SITE_ORIGIN` 校验已落地；当前支持 none/mock/content，repository 模式显式报未实现。GitHub Actions 已包含单测、本地 origin 与正式域名根路径浏览器验收，以及向阿里云个人版 ACR 发布测试和正式镜像的配置；具体提交的远程结论以对应 Actions 运行记录为准。Header 本地搜索插件已接入，正式域名配置为 `modelsphere.tech`；独立文档内容仓库与 commit、Catalog 自托管地址与维护方、Kubernetes 集群命名空间仍待接入；`CATALOG_PUBLIC_BASE_URL`、`CATALOG_CONTRACT_VERSION` 仍是后续配置契约。服务器运行版本和 DNS 入口需由运维另行核验。这些状态不改变一个网站构建、Git 内容发布和独立 Catalog 数据的决策。
+Node/pnpm/框架精确版本及 `SITE_BUILD_TARGET`、`DOCS_SOURCE_MODE`、`SITE_ORIGIN` 校验已落地；当前支持 none/mock/content，repository 模式显式报未实现。GitHub Actions 已包含单测、本地 origin 与正式域名根路径浏览器验收，以及向 Docker Hub 发布测试和正式镜像的配置；具体提交的远程结论以对应 Actions 运行记录为准。Header 本地搜索插件已接入，正式域名配置为 `modelsphere.tech`；独立文档内容仓库与 commit、Kubernetes 集群命名空间仍待接入；`CATALOG_PUBLIC_BASE_URL`、`CATALOG_CONTRACT_VERSION` 仍是后续配置契约。服务器运行版本和 DNS 入口需由运维另行核验。这些状态不改变一个网站构建、Git 内容发布和独立 Catalog 数据的决策。
 
 后续《验收与 CI 规范》细化真实检查命令、性能测量环境和生产部署步骤；本次规范修改不代表应用已经实现或部署。
