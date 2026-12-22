@@ -12,7 +12,7 @@ trap 'rm -rf -- "$work"' EXIT
 get() {
   # Do not follow redirects back to a different origin.
   local status
-  status=$(curl --retry 2 --connect-timeout 5 --max-time 20 -fsS \
+  status=$(curl --retry 5 --retry-connrefused --retry-delay 1 --connect-timeout 5 --max-time 20 -fsS \
     -D "$work/headers" -o "$work/$2" -w '%{http_code}' "$base$1")
   [[ $status == 200 ]] || { echo "Unexpected HTTP $status for $base$1" >&2; exit 1; }
 }
@@ -30,6 +30,8 @@ get "$history" history
 sha=$(jq -er '.revisions[-1].commit' "$work/history")
 path=$(jq -er '.path' "$work/history")
 get "raw/$sha/$path" recipe
+grep -qi '^content-type: text/plain' "$work/headers"
+grep -qi '^x-content-type-options: nosniff' "$work/headers"
 digest=$(openssl dgst -sha256 -r "$work/recipe" | cut -d' ' -f1)
 jq -e --arg digest "sha256:$digest" '.revisions[-1].digest == $digest' "$work/history" >/dev/null
 
@@ -40,3 +42,13 @@ grep -qi '^content-type: text/plain' "$work/headers"
 grep -qi '^x-content-type-options: nosniff' "$work/headers"
 grep -qi '<html' "$work/report"
 echo "Catalog $commit verified at $base (read-only, YAML $sha, report $report)"
+
+if [[ -n ${CATALOG_REVISION:-} ]]; then
+  get manifest.json manifest
+  jq -e --arg revision "$CATALOG_REVISION" --arg commit "$commit" \
+    '.revision == $revision and .commit == $commit' "$work/manifest" >/dev/null
+  get "$report" live
+  cmp "$work/report" "$work/live"
+  grep -Eqi '^content-security-policy: sandbox allow-scripts allow-downloads[[:space:]]*$' "$work/headers"
+  echo "Bundled catalog $CATALOG_REVISION and direct report sandbox verified"
+fi

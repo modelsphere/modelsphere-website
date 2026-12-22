@@ -32,7 +32,7 @@
 | 搜索 | Header 本地全文搜索覆盖已发布站内文档和博客；博客列表保留独立字段筛选 |
 | 部署 | main 发布 HTTPS 正式镜像，develop 发布 HTTP 测试镜像，两者推送到 Docker Hub 的 `4pdosc/modelsphere-website` |
 | 内容存储 | Git 管理正文、元数据与图片；首期不引入 CMS、数据库、素材上传服务或自建任务队列 |
-| 数据更新 | `catalog-mirror` 将只读服务和 Git 历史打包在同一镜像中，独立于官网发布。博客、门户和文档同版发布与回滚 |
+| 数据更新 | `develop` 复用 Catalog Pages 构建，在已验证的官网镜像上增加静态目录层。博客、门户和文档同版发布与回滚 |
 | 资源依赖 | 字体、图片、脚本和搜索本地托管。Catalog 索引、历史配方与报告从官网域名读取 |
 
 博客由作者或维护者编辑文件、核对预览并按仓库权限发布，不新增第二人审批要求；首期没有产品编辑后台或 `.md` 上传按钮。现有 Markdown 可连同图片加入仓库并按内容规范校验。
@@ -83,7 +83,7 @@ Catalog 需覆盖独立 [Model Catalog](https://modelsphere.tech/model-catalog/)
 
 ## 模型目录
 
-访问 `/models`，浏览模型/配方、筛选、报告、配置和历史；来源配置在 `content/catalog/source.json`，首次 HTML 与失败回退采用带来源摘要的公开快照。官网通过 `https://modelsphere.tech/model-catalog/` 读取索引和历史清单，通过该路径下的 `raw/<commit>/` 读取配方与报告。源码和贡献链接仍指向 GitHub。首次切换时，先按[部署说明](infra/deploy/README.md)部署 `modelsphere.tencentcloudcr.com/4pdosc/catalog-mirror:production` 并配置公网入口，再手动运行 `bash infra/deploy/check-catalog.sh`。验收通过后才能发布官网镜像。完整信息可靠性清单与验证边界见 [模型目录实现](docs/development/catalog-implementation.md)，站内简版见 `/models/evidence`。
+访问 `/models`，浏览模型/配方、筛选、报告、配置和历史；来源配置在 `content/catalog/source.json`，首次 HTML 与失败回退采用带来源摘要的公开快照。官网通过 `https://modelsphere.tech/model-catalog/` 读取索引和历史清单，通过该路径下的 `raw/<commit>/` 读取配方与报告。源码和贡献链接仍指向 GitHub。[测试镜像](infra/catalog/README.md)内置静态目录和历史文件。生产环境仍按[独立部署说明](infra/deploy/README.md)管理。完整信息可靠性清单与验证边界见 [模型目录实现](docs/development/catalog-implementation.md)，站内简版见 `/models/evidence`。
 
 ## 本地运行博客
 

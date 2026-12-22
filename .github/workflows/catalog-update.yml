@@ -1,0 +1,134 @@
+name: Update develop catalog
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
+      CATALOG_ACTIONS_READ:
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: website-develop-catalog
+  cancel-in-progress: false
+env:
+  IMAGE: docker.io/4pdosc/modelsphere-website
+
+jobs:
+  export:
+    if: >-
+      github.repository == 'modelsphere/modelsphere-website' &&
+      (github.event_name == 'schedule' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      website: ${{ steps.plan.outputs.website }}
+      catalog: ${{ steps.plan.outputs.catalog }}
+      update: ${{ steps.plan.outputs.update }}
+      artifact: ${{ steps.package.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
+          persist-credentials: false
+      - name: Compare the latest successful Pages source with the deployed image
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          web=$(git rev-parse HEAD)
+          pages=$(bash infra/catalog/pages.sh)
+          read -r run catalog <<< "$pages"
+          echo "Website $web, Pages run $run, catalog $catalog"
+          echo "website=$web" >> "$GITHUB_OUTPUT"
+          echo "catalog=$catalog" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools inspect "$IMAGE:develop" --format '{{json .Image}}' > "$RUNNER_TEMP/live.json"
+          if jq -e --arg web "$web" --arg catalog "$catalog" '
+            [.["linux/amd64"], .["linux/arm64"]] | all(.config.Labels |
+              .["org.opencontainers.image.revision"] == $web and
+              .["io.modelsphere.catalog.revision"] == $catalog)' "$RUNNER_TEMP/live.json"; then
+            echo "Already published $web + $catalog. Skipping export and publication." >> "$GITHUB_STEP_SUMMARY"
+            echo "update=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the Pages artifact if still accessible
+        if: steps.plan.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CATALOG_ACTIONS_READ || github.token }}
+          RUN_ID: ${{ steps.plan.outputs.run }}
+        run: |
+          if gh run download "$RUN_ID" -R modelsphere/model-catalog -n github-pages -D "$RUNNER_TEMP/pages"; then
+            test -s "$RUNNER_TEMP/pages/artifact.tar"
+            echo "archive=$RUNNER_TEMP/pages/artifact.tar" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Pages artifact unavailable. Rebuilding the same published commit."
+          fi
+        id: pages
+      - uses: actions/checkout@v4
+        if: steps.plan.outputs.update == 'true'
+        with:
+          repository: modelsphere/model-catalog
+          ref: ${{ steps.plan.outputs.catalog }}
+          path: upstream
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.update == 'true' && !steps.pages.outputs.archive
+        with:
+          node-version: 24
+      - name: Export commit-pinned files once, without registry credentials
+        if: steps.plan.outputs.update == 'true'
+        working-directory: upstream
+        env:
+          CATALOG_REVISION: ${{ steps.plan.outputs.catalog }}
+          ARCHIVE: ${{ steps.pages.outputs.archive }}
+        run: bash ../infra/catalog/prepare.sh "$ARCHIVE" "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@v4
+        id: package
+        if: steps.plan.outputs.update == 'true'
+        with:
+          name: catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package/catalog.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish develop image to Docker Hub
+    needs: export
+    if: needs.export.outputs.update == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: dockerhub-develop
+      cancel-in-progress: false
+    env:
+      WEBSITE_REVISION: ${{ needs.export.outputs.website }}
+      CATALOG_REVISION: ${{ needs.export.outputs.catalog }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.export.outputs.website }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.export.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/package
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Package, probe and promote the catalog on the verified develop base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash infra/catalog/publish.sh "$RUNNER_TEMP/package"
