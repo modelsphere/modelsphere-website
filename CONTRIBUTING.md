@@ -50,7 +50,7 @@ Docker Hub 推送成功后，腾讯云和公司 Harbor 的镜像同步、服务�
 确认方法：
 
 1. 在 `develop` 合并提交对应的 Actions 中，确认 **Publish develop image to Docker Hub** 成功。
-2. 展开 **Verify published image manifests**，找到 `sha-<完整提交 SHA>` 标签。
+2. 查看 [Catalog 发布摘要](infra/catalog/README.md)中的官网提交和目录提交，确认候选版本通过了同源请求检查。
 3. 打开测试站 `http://服务器IP:40211/version.json`，确认 `commit` 与该 SHA 一致。
 
 测试服务器本机也可以执行：
@@ -59,7 +59,7 @@ Docker Hub 推送成功后，腾讯云和公司 Harbor 的镜像同步、服务�
 curl --noproxy '*' -fsS http://127.0.0.1:40211/version.json
 ```
 
-固定的 `:develop` 标签会指向新的镜像；固定版本使用 `:sha-<完整提交 SHA>`。只看容器使用了 `:develop` 标签，无法确定它是否已更新。
+`:develop` 跟踪最新测试镜像。`:sha-<官网 SHA>` 固定官网代码，目录仍可更新。用 `:dev-<官网 SHA>-<目录 SHA>` 或镜像 digest 固定两者。另检查 `/model-catalog/manifest.json` 的 `revision` 是否匹配目录提交。
 
 验收至少覆盖本次变更、受影响页面及主要操作。涉及中英文、浅深主题、移动布局或图片时，验证对应场景；发现问题后回到功能分支修复，通过新的 PR 合入 `develop`，再等待新版本并重新验收。
 

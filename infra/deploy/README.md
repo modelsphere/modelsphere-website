@@ -1,5 +1,7 @@
 # 首次部署与自动更新
 
+本页描述生产部署。测试环境使用[内置目录的 develop 镜像](../catalog/README.md)，无需单独的目录服务。
+
 官网和模型目录分别发布到 Docker Hub 的 `4pdosc/modelsphere-website` 和 `4pdosc/catalog-mirror`，使用各自的 `:production` 和 `:production-sha-<完整提交 SHA>` 标签。两个仓库的 GitHub Actions 使用 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN` 推送镜像。服务器只需拉取权限。
 
 **先上线并验收[模型目录](#模型目录先于官网上线)，再切换官网。** Docker Hub 发布后，腾讯云和公司 Harbor 的同步可能有延迟。切换镜像源前，先在目标仓库核对 `:production` 对应的提交和目标版本一致，再用目录的 `/healthz`、官网的 `/version.json` 确认实际运行版本。
