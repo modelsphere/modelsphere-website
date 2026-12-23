@@ -1,3 +1,4 @@
+import { catalogMetadata } from '../helpers/catalog-routes';
 import { test, expect } from '@playwright/test';
 import baseline from '../../content/catalog/baseline.json';
 import { parseCatalog } from '../../src/features/catalog/data';
@@ -40,12 +41,10 @@ for (const width of [390, 1440]) {
       },
     ];
     const catalog = parseCatalog(source);
-    await page.route(
-      'https://modelsphere.github.io/model-catalog/**',
-      (route) =>
-        route.request().url().endsWith('index-v2.json')
-          ? route.fulfill({ json: catalog })
-          : route.abort(),
+    await page.route(catalogMetadata, (route) =>
+      route.request().url().endsWith('index-v2.json')
+        ? route.fulfill({ json: catalog })
+        : route.abort(),
     );
     await page.setViewportSize({ width, height: 1000 });
     const returnTo = '/models?q=glm5.3&layout=table';

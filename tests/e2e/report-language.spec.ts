@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import baseline from '../../content/catalog/baseline.json';
@@ -20,18 +21,16 @@ async function mockSources(
   html: string,
   catalog: Catalog = parseCatalog(baseline),
 ) {
-  await page.route('https://modelsphere.github.io/model-catalog/**', (route) =>
+  await page.route(catalogMetadata, (route) =>
     route.request().url().endsWith('index-v2.json')
       ? route.fulfill({ json: catalog })
       : route.fulfill({ json: { revisions: [] } }),
   );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) =>
-      route.fulfill({
-        body: route.request().url().endsWith('.html') ? html : yaml,
-        contentType: 'text/plain',
-      }),
+  await page.route(catalogFiles, (route) =>
+    route.fulfill({
+      body: route.request().url().endsWith('.html') ? html : yaml,
+      contentType: 'text/plain',
+    }),
   );
 }
 

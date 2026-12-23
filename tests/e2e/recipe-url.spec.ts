@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import baseline from '../../content/catalog/baseline.json';
@@ -11,30 +12,25 @@ const href = `/recipe?model=${model.name}&id=${recipe.id}`;
 const catalog = `/models?q=${model.name}&view=recipes&layout=table`;
 const yaml = readFileSync('tests/fixtures/catalog/mimo.yaml', 'utf8');
 
-test.beforeEach(async ({ page }) => {
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('index-v2.json'))
-        return route.fulfill({ json: baseline });
-      if (route.request().url().endsWith('.history.json'))
-        return route.fulfill({
-          json: {
-            model: model.name,
-            id: recipe.id,
-            path: recipe.path,
-            revisions: [],
-          },
-        });
-      return route.abort();
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) =>
-      route.request().url().endsWith('.yaml')
-        ? route.fulfill({ body: yaml, contentType: 'text/plain' })
-        : route.abort(),
+test.beforeEach(async ({ context }) => {
+  await context.route(catalogMetadata, (route) => {
+    if (route.request().url().endsWith('index-v2.json'))
+      return route.fulfill({ json: baseline });
+    if (route.request().url().endsWith('.history.json'))
+      return route.fulfill({
+        json: {
+          model: model.name,
+          id: recipe.id,
+          path: recipe.path,
+          revisions: [],
+        },
+      });
+    return route.abort();
+  });
+  await context.route(catalogFiles, (route) =>
+    route.request().url().endsWith('.yaml')
+      ? route.fulfill({ body: yaml, contentType: 'text/plain' })
+      : route.abort(),
   );
 });
 
@@ -90,9 +86,6 @@ test('catalog recipe clicks carry filters while copied short links open independ
     page.getByRole('link', { name: '返回模型与调优', exact: true }),
   ).toHaveAttribute('href', catalog);
   const fresh = await context.newPage();
-  await fresh.route('**/index-v2.json', (route) =>
-    route.fulfill({ json: baseline }),
-  );
   const response = await fresh.goto(href);
   expect(response?.status()).toBe(200);
   await expect(fresh.getByRole('heading', { level: 1 })).toHaveText(title);

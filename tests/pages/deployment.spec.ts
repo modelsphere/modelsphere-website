@@ -1,3 +1,4 @@
+import { catalogMetadata, catalogFiles } from '../helpers/catalog-routes';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import baseline from '../../content/catalog/baseline.json';
@@ -14,46 +15,40 @@ const recipe = model.variants.find(
 )!;
 
 test.beforeEach(async ({ page }) => {
-  await page.route(
-    'https://modelsphere.github.io/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('index-v2.json'))
-        return route.fulfill({ json: baseline });
-      if (route.request().url().endsWith('.history.json'))
-        return route.fulfill({
-          json: {
-            model: model.name,
-            id: recipe.id,
-            path: recipe.path,
-            revisions: [
-              {
-                version: recipe.version,
-                commit: recipe.commit,
-                digest: recipe.digest,
-                subject: 'Published source revision',
-              },
-            ],
-          },
-        });
-      return route.abort();
-    },
-  );
-  await page.route(
-    'https://raw.githubusercontent.com/modelsphere/model-catalog/**',
-    (route) => {
-      if (route.request().url().endsWith('.yaml'))
-        return route.fulfill({
-          body: readFileSync('tests/fixtures/catalog/mimo.yaml', 'utf8'),
-          contentType: 'text/plain',
-        });
-      if (route.request().url().endsWith('mimo-v2.5-h100-report.html'))
-        return route.fulfill({
-          body: report,
-          contentType: 'text/html',
-        });
-      return route.abort();
-    },
-  );
+  await page.route(catalogMetadata, (route) => {
+    if (route.request().url().endsWith('index-v2.json'))
+      return route.fulfill({ json: baseline });
+    if (route.request().url().endsWith('.history.json'))
+      return route.fulfill({
+        json: {
+          model: model.name,
+          id: recipe.id,
+          path: recipe.path,
+          revisions: [
+            {
+              version: recipe.version,
+              commit: recipe.commit,
+              digest: recipe.digest,
+              subject: 'Published source revision',
+            },
+          ],
+        },
+      });
+    return route.abort();
+  });
+  await page.route(catalogFiles, (route) => {
+    if (route.request().url().endsWith('.yaml'))
+      return route.fulfill({
+        body: readFileSync('tests/fixtures/catalog/mimo.yaml', 'utf8'),
+        contentType: 'text/plain',
+      });
+    if (route.request().url().endsWith('mimo-v2.5-h100-report.html'))
+      return route.fulfill({
+        body: report,
+        contentType: 'text/html',
+      });
+    return route.abort();
+  });
 });
 
 test('home loads its assets and all internal links under the deployment path', async ({

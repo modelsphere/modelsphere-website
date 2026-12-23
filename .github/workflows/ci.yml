@@ -3,10 +3,16 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      catalog_only:
+        description: Check for a new catalog on the selected release branch without rebuilding the website
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   quality:
+    if: ${{ !inputs.catalog_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +37,8 @@ jobs:
       - run: BLOG_SOURCE_MODE=mock pnpm blog:check
       - name: Unit tests
         run: pnpm test
+      - run: python3 -B infra/catalog/test_export.py
+      - run: bash infra/catalog/test-plan.sh
   static-site:
     runs-on: ubuntu-latest
     needs: quality
@@ -177,31 +185,29 @@ jobs:
       - run: docker rm -f pages-test
         if: always()
   publish-image:
-    name: Publish ${{ github.ref_name == 'main' && 'production' || 'develop' }} image to Aliyun ACR
-    if: (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && github.event_name != 'pull_request'
+    name: Publish ${{ github.ref_name == 'main' && 'production base' || 'develop base' }} image to Docker Hub
+    if: github.repository == 'modelsphere/modelsphere-website' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && github.event_name != 'pull_request'
     needs: [quality, static-site, pages-site]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     concurrency:
-      group: acr-${{ github.ref_name }}
+      group: dockerhub-base-${{ github.ref_name }}
       cancel-in-progress: false
     env:
-      ACR_REGISTRY: ${{ secrets.ACR_REGISTRY || 'crpi-m351n5ri6g6oankf.cn-beijing.personal.cr.aliyuncs.com' }}
-      ACR_REPOSITORY: ct-modelsphere/modelsphere-website
-      IMAGE_TAG: ${{ github.ref_name == 'main' && 'production' || 'develop' }}
-      REVISION_TAG: ${{ github.ref_name == 'main' && 'production-sha' || 'sha' }}-${{ github.sha }}
+      IMAGE_REPOSITORY: docker.io/4pdosc/modelsphere-website
+      REVISION_TAG: ${{ github.ref_name == 'main' && 'production-base' || 'develop-base' }}-${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-      - name: Check ACR credentials
+      - name: Check Docker Hub credentials
         env:
-          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
-          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          if [ -z "$ACR_USERNAME" ] || [ -z "$ACR_PASSWORD" ]; then
-            echo "::error::Configure ACR_USERNAME and ACR_PASSWORD in repository Actions secrets."
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::Configure DOCKERHUB_USERNAME and DOCKERHUB_TOKEN as Actions secrets available to this repository."
             exit 1
           fi
       - uses: actions/download-artifact@v4
@@ -210,12 +216,11 @@ jobs:
           path: build/
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - name: Log in to Aliyun ACR
+      - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.ACR_REGISTRY }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Ensure candidate is still the branch head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -234,17 +239,29 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             SITE_BASE_URL=/
-          # ACR Personal Edition rejects BuildKit's OCI attestations.
+          # Keep the two-platform Docker manifest for downstream replication.
           provenance: false
           sbom: false
           outputs: type=image,push=true,oci-mediatypes=false
-          tags: |
-            ${{ env.ACR_REGISTRY }}/${{ env.ACR_REPOSITORY }}:${{ env.IMAGE_TAG }}
-            ${{ env.ACR_REGISTRY }}/${{ env.ACR_REPOSITORY }}:${{ env.REVISION_TAG }}
+          tags: ${{ env.IMAGE_REPOSITORY }}:${{ env.REVISION_TAG }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
       - name: Verify published image manifests
         run: |
-          docker buildx imagetools inspect "$ACR_REGISTRY/$ACR_REPOSITORY:$IMAGE_TAG"
-          docker buildx imagetools inspect "$ACR_REGISTRY/$ACR_REPOSITORY:$REVISION_TAG"
+          docker buildx imagetools inspect "$IMAGE_REPOSITORY:$REVISION_TAG"
+  bundle-catalog:
+    if: >-
+      !cancelled() && github.repository == 'modelsphere/modelsphere-website' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') &&
+      github.event_name != 'pull_request' &&
+      (needs.publish-image.result == 'success' || inputs.catalog_only)
+    needs: publish-image
+    uses: ./.github/workflows/catalog-update.yml
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      CATALOG_ACTIONS_READ: ${{ secrets.CATALOG_ACTIONS_READ }}

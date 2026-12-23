@@ -15,7 +15,9 @@ import {
   isDefault,
   hardwareText,
   tuningHardwareText,
+  loadCatalog,
   loadYaml,
+  sourceUrl,
   loadHistory,
   rawUrl,
   safeUrl,
@@ -69,6 +71,18 @@ describe('public catalog contract and provenance', () => {
     expect(baseline.models.some((m) => m.name === 'mock-llm')).toBe(true);
     expect(stats(baseline).bestRecipe?.key).toBe(
       'glm5.3/sglang-tp4-b300-optimized',
+    );
+  });
+  it('reads the live index from the website while keeping source links on GitHub', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(baseline));
+    vi.stubGlobal('fetch', fetch);
+    const catalog = await loadCatalog();
+    expect(fetch.mock.calls[0][0]).toBe(
+      'https://modelsphere.tech/model-catalog/index-v2.json',
+    );
+    const variant = catalog.models[0].variants[0];
+    expect(sourceUrl(variant)).toBe(
+      `https://github.com/modelsphere/model-catalog/blob/${variant.commit}/${variant.path}`,
     );
   });
   it('rejects inconsistent counts, traversal, duplicate identities and non-finite gains', () => {
@@ -633,11 +647,46 @@ describe('configuration integrity and history ownership', () => {
     );
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(text)));
     await expect(loadYaml(r.variant)).resolves.toBe(text);
+    expect(fetch).toHaveBeenCalledWith(
+      `https://modelsphere.tech/model-catalog/raw/${r.variant.commit}/${r.variant.path}`,
+      expect.anything(),
+    );
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(new Response(text + '\n')),
     );
     await expect(loadYaml(r.variant)).rejects.toThrow('校验值');
+  });
+  it('checks a historical UTF-8 recipe against its own digest without Web Crypto', async () => {
+    const { variant } = recipesOf(baseline)[0];
+    const text = '# 推理配置\nreplicas: 2\n';
+    const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+    const commit = 'a'.repeat(40);
+    vi.stubGlobal('crypto', {});
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(text))
+        .mockResolvedValueOnce(new Response(text + '\n')),
+    );
+    await expect(loadYaml(variant, undefined, commit, digest)).resolves.toBe(
+      text,
+    );
+    await expect(loadYaml(variant, undefined, commit, digest)).rejects.toThrow(
+      '校验值',
+    );
+  });
+  it('propagates native digest failures instead of trying another verifier', async () => {
+    const { variant } = recipesOf(baseline)[0];
+    const text = 'replicas: 2\n';
+    const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+    const error = new Error('Native digest failed');
+    vi.stubGlobal('crypto', {
+      subtle: { digest: vi.fn().mockRejectedValue(error) },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(text)));
+    await expect(loadYaml({ ...variant, digest })).rejects.toBe(error);
   });
   it('trims newer revisions and rejects histories belonging to a different model', async () => {
     const r = recipesOf(baseline)[0],
@@ -661,6 +710,10 @@ describe('configuration integrity and history ownership', () => {
       vi.fn().mockResolvedValue(new Response(JSON.stringify(h))),
     );
     expect((await loadHistory(r)).revisions).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledWith(
+      `https://modelsphere.tech/model-catalog/${r.variant.history}`,
+      expect.anything(),
+    );
     vi.stubGlobal(
       'fetch',
       vi

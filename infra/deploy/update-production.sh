@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 
-registry=crpi-m351n5ri6g6oankf.cn-beijing.personal.cr.aliyuncs.com
-image=${IMAGE:-$registry/ct-modelsphere/modelsphere-website:production}
+image_prefix=${IMAGE_PREFIX:-modelsphere.tencentcloudcr.com/4pdosc}
+image=${IMAGE:-${image_prefix%/}/modelsphere-website:production}
 # These links preserve the certificate manager's original filenames and renewal symlinks.
 tls_paths=/etc/modelsphere-website/tls-paths
 tls_dir=${TLS_DIR:-/etc/letsencrypt/live/modelsphere.tech}
@@ -91,10 +91,18 @@ if [[ ! $image =~ ^sha256:[0-9a-f]{64}$ ]]; then docker pull "$image"; fi
 image_id=$(docker image inspect -f '{{.Id}}' "$image")
 revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id")
 [[ $revision =~ ^[a-f0-9]{40}$ ]] || die 'Image missing a valid Git revision.'
+catalog_revision=$(docker image inspect -f '{{json .Config.Labels}}' "$image_id" |
+  jq -r '.["io.modelsphere.catalog.revision"] // empty')
+if [[ -z $catalog_revision && $image == "$image_id" ]]; then
+  echo 'Offline rollback to a local image without a bundled catalog.' >&2
+else
+  [[ $catalog_revision =~ ^[a-f0-9]{40}$ ]] || die 'Image missing a valid catalog revision.'
+fi
 
 # Snapshot the resolved PEM files together so renewal cannot change a running
 # container's files or its rollback copy. Only the non-root Nginx UID can read the key.
-stage=$(mktemp -d "$state/stage.XXXXXXXX")
+work=$(mktemp -d "$state/stage.XXXXXXXX")
+stage=$work/tls
 switching=0
 cleanup() {
   local result=$?
@@ -106,7 +114,7 @@ cleanup() {
     elif exists "$live"; then docker rm -f "$live" >/dev/null
     fi
   fi
-  rm -rf -- "$stage"
+  rm -rf -- "$work"
   # Keep certificates used by either side of an interrupted switch.
   local keep_live keep_previous dir
   keep_live=$(docker inspect -f "{{index .Config.Labels \"$cert_label\"}}" "$live" 2>/dev/null || true)
@@ -122,6 +130,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+mkdir "$stage"
 install -m 0444 "$tls_dir/fullchain.pem" "$stage/fullchain.pem"
 install -o 101 -m 0400 "$tls_dir/privkey.pem" "$stage/privkey.pem"
 chown 101 "$stage"
@@ -131,11 +140,27 @@ snapshot=tls-${fingerprint%% *}
 certs=$state/$snapshot
 if [[ ! -d $certs ]]; then mv "$stage" "$certs"; fi
 
+fetch() {
+  local port=$1 path=$2 status
+  status=$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 4 \
+    --resolve "$site:$port:127.0.0.1" -o "$work/${path##*/}" -w '%{http_code}' "https://$site:$port/$path") || return 1
+  [[ $status == 200 ]]
+}
 healthy() {
-  local port=$1 body
-  body=$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 4 \
-    --resolve "$site:$port:127.0.0.1" "https://$site:$port/version.json") || return 1
-  jq -e --arg sha "$revision" '.commit == $sha and .target == "release" and .baseUrl == "/"' <<<"$body" >/dev/null
+  local port=$1 digest
+  fetch "$port" version.json || return 1
+  jq -e --arg sha "$revision" '.commit == $sha and .target == "release" and .baseUrl == "/"' \
+    "$work/version.json" >/dev/null || return 1
+  [[ -n $catalog_revision ]] || return 0
+  fetch "$port" model-catalog/manifest.json || return 1
+  fetch "$port" model-catalog/index-v2.json || return 1
+  digest=$(sha256sum "$work/index-v2.json") || return 1
+  # The Pages source revision can be newer than the last change to the data.
+  jq -es --arg rev "$catalog_revision" --arg digest "sha256:${digest%% *}" '
+    .[0] as $manifest | .[1] as $index |
+    $manifest.revision == $rev and $manifest.files["index-v2.json"] == $digest and
+    $manifest.commit == $index.commit and ($index.commit | test("^[0-9a-f]{40}$")) and
+    ($index.models | type == "array" and length > 0)' "$work/manifest.json" "$work/index-v2.json" >/dev/null
 }
 wait_healthy() {
   local port=$1
@@ -151,7 +176,7 @@ fi
 options=(--label "$owner=yes" --label "$cert_label=$snapshot" --mount "type=bind,src=$certs,dst=/etc/modelsphere/tls,readonly")
 docker run -d --name "$probe" "${options[@]}" -p 127.0.0.1::8443 "$image_id" >/dev/null
 port=$(docker port "$probe" 8443/tcp)
-wait_healthy "${port##*:}" || die 'Candidate failed HTTPS/version check.'
+wait_healthy "${port##*:}" || die 'Candidate failed HTTPS, version or catalog check.'
 docker rm -f "$probe" >/dev/null
 
 if exists "$live"; then
@@ -164,7 +189,7 @@ else
 fi
 docker run -d --name "$live" --restart unless-stopped "${options[@]}" \
   -p "127.0.0.1:$backend_port:8443" "$image_id" >/dev/null
-wait_healthy "$backend_port" || die 'Published port failed HTTPS/version check.'
+wait_healthy "$backend_port" || die 'Published port failed HTTPS, version or catalog check.'
 switching=0
 if exists "$previous"; then docker rm -f "$previous" >/dev/null; fi
-echo "Serving $site on https://127.0.0.1:$backend_port at $revision"
+echo "Serving $site on https://127.0.0.1:$backend_port at $revision (catalog ${catalog_revision:-legacy})"

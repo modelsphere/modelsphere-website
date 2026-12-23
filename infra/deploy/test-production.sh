@@ -18,8 +18,18 @@ issue_cert() {
     -CAcreateserial -days 1 -extfile <(printf '%s\n' 'subjectAltName=DNS:modelsphere.tech') \
     -out "$tls/fullchain.pem" 2>/dev/null
 }
-image=$(docker build -q --target production --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+# Build the exact production base and apply the same catalog layer as publication.
+base=modelsphere-ci-production:$GITHUB_SHA
+legacy=$(docker build -q --target production -t "$base" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
   -f infra/docker/Dockerfile .)
+catalog=$(printf '%040d' 3)
+history=$(printf '%040d' 1)
+bash infra/deploy/test-catalog-fixture.sh "$tls/package" "$catalog" "$history"
+bundle() {
+  docker build -q -f infra/catalog/Dockerfile --build-arg "WEBSITE_BASE=$base" \
+    --build-arg "CATALOG_REVISION=$1" "$tls/package"
+}
+image=$(bundle "$catalog")
 update() {
   sudo env IMAGE="$image" CURL_CA_BUNDLE="$tls/ca.pem" "$@" bash infra/deploy/update-production.sh
 }
@@ -43,11 +53,18 @@ curl --noproxy '*' --retry 10 --retry-connrefused --retry-delay 1 -sS http://127
 # A previous deployment may have been stopped to free the public ports.
 docker create --name "$live" --label tech.modelsphere.production-updater=yes \
   -p 80:8080 -p 443:8443 "$image" >/dev/null
+# A pre-bundle image is still usable for an explicit offline rollback by local ID.
+image="$legacy" update TLS_DIR="$tls"
+fetch_site -fsS "$origin/version.json" | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
 # Exercise the original TLS_DIR interface before installing central paths.
 update TLS_DIR="$tls"
 [[ $(docker port "$live") == '8443/tcp -> 127.0.0.1:18443' ]]
 fetch_site -fsS "$origin/version.json" | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
 first=$(docker inspect -f '{{.Id}}' "$live")
+# A bad catalog on the same website commit must not displace the live container.
+wrong=$(bundle "$history")
+if image="$wrong" update TLS_DIR="$tls"; then echo 'Incorrect catalog revision was accepted' >&2; exit 1; fi
+[[ $(docker inspect -f '{{.Id}}' "$live") == "$first" ]]
 cert_dir="$tls/managed certs"
 key_dir="$tls/managed keys"
 mkdir "$cert_dir" "$key_dir"
@@ -66,6 +83,14 @@ if "${configure[@]}" "$cert_dir/modelsphere.tech_bundle.pem" "$key_dir/missing";
 [[ $(curl --noproxy '*' -sSo /dev/null -w '%{http_code} %{redirect_url}' 'http://127.0.0.1/docs?from=ci') == '308 https://modelsphere.tech/docs?from=ci' ]]
 [[ $(fetch_site -sSo /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept-Language: en-US,en;q=0.9' https://modelsphere.tech/docs) == '302 https://modelsphere.tech/en/docs?ms_auto=en' ]]
 fetch_site -fsS https://modelsphere.tech/version.json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
+fetch_site -fsS https://modelsphere.tech/model-catalog/ | grep -q '<html>catalog</html>'
+CATALOG_PROBE_BASE=https://modelsphere.tech/model-catalog/ \
+  CURL_CA_BUNDLE="$tls/ca.pem" CATALOG_RESOLVE=modelsphere.tech:443:127.0.0.1 \
+  CATALOG_REVISION="$catalog" bash infra/deploy/check-catalog.sh
+fetch_site -fsS -D "$tls/headers" "https://modelsphere.tech/model-catalog/raw/$history/models/example/report.html" |
+  grep -q 'older report'
+grep -qi '^content-type: text/plain' "$tls/headers"
+grep -qi '^x-content-type-options: nosniff' "$tls/headers"
 update
 [[ $(docker inspect -f '{{.Id}}' "$live") == "$first" ]]
 

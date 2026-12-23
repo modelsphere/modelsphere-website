@@ -2,6 +2,7 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { redirectCatalog } from './local-catalog';
 const root = path.resolve('build');
 const baseUrl = process.env.SITE_BASE_URL ?? '/';
 const types: Record<string, string> = {
@@ -21,6 +22,7 @@ const types: Record<string, string> = {
 };
 const server = createServer(async (req, res) => {
   try {
+    if (redirectCatalog(req, res)) return;
     let name = decodeURIComponent(
       new URL(req.url ?? '/', 'http://localhost').pathname,
     );
