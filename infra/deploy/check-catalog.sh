@@ -6,14 +6,18 @@ public=$(jq -er '.baseUrl' "$source_file")
 raw=$(jq -er '.rawBase' "$source_file")
 [[ $public == https://modelsphere.tech/model-catalog/ && $raw == "$public"raw/ ]]
 base=${CATALOG_PROBE_BASE:-$public}
+probe=(curl --retry 5 --retry-connrefused --retry-delay 1 --connect-timeout 5 --max-time 20 -fsS)
+if [[ -n ${CATALOG_RESOLVE:-} ]]; then
+  # Keep TLS hostname verification and bypass any runner proxy for the local test port.
+  probe+=(--noproxy '*' --resolve "$CATALOG_RESOLVE")
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 get() {
   # Do not follow redirects back to a different origin.
   local status
-  status=$(curl --retry 5 --retry-connrefused --retry-delay 1 --connect-timeout 5 --max-time 20 -fsS \
-    -D "$work/headers" -o "$work/$2" -w '%{http_code}' "$base$1")
+  status=$("${probe[@]}" -D "$work/headers" -o "$work/$2" -w '%{http_code}' "$base$1")
   [[ $status == 200 ]] || { echo "Unexpected HTTP $status for $base$1" >&2; exit 1; }
 }
 
@@ -45,10 +49,12 @@ echo "Catalog $commit verified at $base (read-only, YAML $sha, report $report)"
 
 if [[ -n ${CATALOG_REVISION:-} ]]; then
   get manifest.json manifest
-  jq -e --arg revision "$CATALOG_REVISION" --arg commit "$commit" \
-    '.revision == $revision and .commit == $commit' "$work/manifest" >/dev/null
+  digest=$(openssl dgst -sha256 -r "$work/index" | cut -d' ' -f1)
+  jq -e --arg revision "$CATALOG_REVISION" --arg commit "$commit" --arg digest "sha256:$digest" \
+    '.revision == $revision and .commit == $commit and .files["index-v2.json"] == $digest' "$work/manifest" >/dev/null
   get "$report" live
   cmp "$work/report" "$work/live"
+  grep -qi '^content-type: text/html' "$work/headers"
   grep -Eqi '^content-security-policy: sandbox allow-scripts allow-downloads[[:space:]]*$' "$work/headers"
   echo "Bundled catalog $CATALOG_REVISION and direct report sandbox verified"
 fi

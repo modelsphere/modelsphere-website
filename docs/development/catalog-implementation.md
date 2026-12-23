@@ -28,7 +28,7 @@
 - 切换 Tab 保留 `version` 与选中的 `report`，并通过历史记录保留目录快照和返回筛选条件，不重载目录、配置或已打开的报告。报告首次打开才加载，并按所选目录中的优化配方解析最新测量版本及关联报告；配置历史 `version` 不作为报告版本选择，页面明确显示实际测量版本。没有报告时仍保留 Tab 并显示空态。
 - 报告语言跟随门户：兼容 `autotune-report-data` 的报告优先选择门户语言，仅调整初始化语言，保留原始比较数据和脚本。缺少对应语言、旧版 HTML 或元数据损坏时继续显示原报告；无法匹配语言时显示回退提示。全屏报告保留当前报告语言；iframe 始终只授予 `allow-scripts`。
 - 官网导航、首页 Catalog 入口和 Footer 进入站内目录；公共 Header/Footer 和双主题延续现有实现。
-- `model-catalog` 仓库发布 `4pdosc/catalog-mirror:production` 到 Docker Hub。服务器默认从 `modelsphere.tencentcloudcr.com/4pdosc/catalog-mirror:production` 拉取，官网经同源入口只读访问。目录服务与 Git 历史在同一镜像内，无需数据卷。官网镜像不包含 Git 数据或写入凭据。
+- 官网 CI 复用 `modelsphere/model-catalog` 的 Pages 产物，在对应提交的完整检出中导出历史配方和报告。测试与生产分别将静态文件打入 `4pdosc/modelsphere-website`。运行时由官网 Nginx 只读提供文件，无需 Git 仓库、目录服务或数据挂载。
 
 ## 一、明确记录、有可核查来源的信息
 
@@ -114,15 +114,15 @@
 
 ## 数据获取与更新
 
-`content/catalog/source.json` 统一配置浏览器访问的绝对地址。官网使用同源请求，本地预览和测试站跨域读取同一只读入口。
+`content/catalog/source.json` 保存正式站的绝对地址。静态渲染保留正式地址，浏览器将 `baseUrl` 和 `rawBase` 的路径拼接到当前站点的 origin。测试站使用自己的协议、域名和端口。
 
 | 配置 | 请求路径 | 版本约束 |
 | --- | --- | --- |
-| `baseUrl` | `https://modelsphere.tech/model-catalog/` 下的 `index-v2.json` 和 `models/<model>/<id>.history.json` | 校验历史清单归属，截取到所选配方的 digest |
-| `rawBase` | `https://modelsphere.tech/model-catalog/raw/<commit>/models/<model>/<file>` | YAML 使用配方或历史修订的提交，并校验原始文件摘要。HTML 报告使用所选目录的提交 |
+| `baseUrl` | `/model-catalog/` 下的 `index-v2.json` 和 `models/<model>/<id>.history.json` | 校验历史清单归属，截取到所选配方的 digest |
+| `rawBase` | `/model-catalog/raw/<commit>/models/<model>/<file>` | YAML 使用配方或历史修订的提交，并校验原始文件摘要。HTML 报告使用所选目录的提交 |
 | `repository` | `https://github.com/modelsphere/model-catalog` | 用于查看源码、提交及贡献链接 |
 
-报告按文本读取，在隔离 iframe 中展示，不授予 `allow-same-origin`。首次切换前按[部署说明](../../infra/deploy/README.md)手动执行 `bash infra/deploy/check-catalog.sh`，确认公网入口可返回目录索引、历史清单、固定提交的 YAML 和 HTML 后再发布官网。后续更新目录镜像无需重新构建官网。
+报告按文本读取，在隔离 iframe 中展示，不授予 `allow-same-origin`。官网 CI 用 `infra/deploy/check-catalog.sh` 验证候选镜像的索引、历史清单、固定提交的 YAML 和 HTML 报告。部署后可按[验收说明](../../infra/deploy/README.md#验收模型目录)复查公网入口。仅目录更新时，复用已验收的官网基础镜像[重新打包静态目录](../../infra/catalog/README.md)，无需重建 Docusaurus。
 
 构建基线只用于初始 HTML 和显式降级。`baseline-source.json` 保留采集时的公开地址与摘要，运行时不使用它选择数据源。
 
