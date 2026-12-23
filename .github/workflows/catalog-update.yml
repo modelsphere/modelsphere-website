@@ -1,4 +1,4 @@
-name: Update develop catalog
+name: Update website catalog
 on:
   schedule:
     - cron: '7,22,37,52 * * * *'
@@ -15,7 +15,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: website-develop-catalog
+  group: website-catalog-${{ github.event_name == 'schedule' && 'schedule' || github.ref_name }}
   cancel-in-progress: false
 env:
   IMAGE: docker.io/4pdosc/modelsphere-website
@@ -24,42 +24,25 @@ jobs:
   export:
     if: >-
       github.repository == 'modelsphere/modelsphere-website' &&
-      (github.event_name == 'schedule' || github.ref == 'refs/heads/develop')
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') &&
+      github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      website: ${{ steps.plan.outputs.website }}
+      targets: ${{ steps.plan.outputs.targets }}
       catalog: ${{ steps.plan.outputs.catalog }}
       update: ${{ steps.plan.outputs.update }}
       artifact: ${{ steps.package.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Compare the latest successful Pages source with the deployed image
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          web=$(git rev-parse HEAD)
-          pages=$(bash infra/catalog/pages.sh)
-          read -r run catalog <<< "$pages"
-          echo "Website $web, Pages run $run, catalog $catalog"
-          echo "website=$web" >> "$GITHUB_OUTPUT"
-          echo "catalog=$catalog" >> "$GITHUB_OUTPUT"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          docker buildx imagetools inspect "$IMAGE:develop" --format '{{json .Image}}' > "$RUNNER_TEMP/live.json"
-          if jq -e --arg web "$web" --arg catalog "$catalog" '
-            [.["linux/amd64"], .["linux/arm64"]] | all(.config.Labels |
-              .["org.opencontainers.image.revision"] == $web and
-              .["io.modelsphere.catalog.revision"] == $catalog)' "$RUNNER_TEMP/live.json"; then
-            echo "Already published $web + $catalog. Skipping export and publication." >> "$GITHUB_STEP_SUMMARY"
-            echo "update=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "update=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash infra/catalog/plan.sh
       - name: Download the Pages artifact if still accessible
         if: steps.plan.outputs.update == 'true'
         env:
@@ -102,21 +85,26 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Publish develop image to Docker Hub
+    name: Publish ${{ matrix.channel }} image to Docker Hub
     needs: export
     if: needs.export.outputs.update == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.export.outputs.targets) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: dockerhub-develop
+      group: dockerhub-${{ matrix.branch }}
       cancel-in-progress: false
     env:
-      WEBSITE_REVISION: ${{ needs.export.outputs.website }}
+      WEB_BRANCH: ${{ matrix.branch }}
+      WEBSITE_REVISION: ${{ matrix.website }}
       CATALOG_REVISION: ${{ needs.export.outputs.catalog }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.export.outputs.website }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -128,7 +116,7 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Package, probe and promote the catalog on the verified develop base
+      - name: Package, probe and promote the catalog on the verified website base
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash infra/catalog/publish.sh "$RUNNER_TEMP/package"

@@ -69,41 +69,41 @@ td{overflow-wrap:anywhere;min-width:115px}
 <body><div class="wrap">
 <header class="masthead"><p class="eyebrow">Architecture Design · 2026-10-21</p>
 <h1>ModelSphere 官网门户架构设计</h1>
-<p class="dek">Docusaurus 统一门户、博客与文档。内容通过 Markdown/Git 维护，网站以一个静态镜像交付；Catalog 使用自定义 React 界面与独立更新的数据源。</p>
-<dl class="meta-strip"><div><dt>Decision</dt><dd>统一全站 · Git 博客已确认</dd></div><div><dt>Delivery</dt><dd>Nginx / Docker / Kubernetes</dd></div><div><dt>Content</dt><dd>博客 Git · 文档源 commit · Catalog 数据版本</dd></div><div><dt>Status</dt><dd>本地功能已实现 · 生产接入待完成</dd></div></dl></header>
+<p class="dek">Docusaurus 统一门户、博客与文档。内容通过 Markdown/Git 维护，Catalog 使用自定义 React 界面和独立版本的目录数据。网站与目录以一个静态镜像交付。</p>
+<dl class="meta-strip"><div><dt>Decision</dt><dd>统一全站 · Git 博客已确认</dd></div><div><dt>Delivery</dt><dd>Nginx / Docker</dd></div><div><dt>Content</dt><dd>博客 Git · 文档源 commit · Catalog 数据版本</dd></div><div><dt>Status</dt><dd>本地功能已实现 · 生产接入待完成</dd></div></dl></header>
 <nav class="toc" aria-label="目录"><a href="#s1">01 当前决策</a><a href="#s2">02 输入与归属</a><a href="#s3">03 页面与内容</a><a href="#s4">04 博客维护</a><a href="#s5">05 开发者文档</a><a href="#s6">06 模型目录</a><a href="#s7">07 发布流程</a><a href="#s8">08 生产部署</a><a href="#s9">09 撤回与恢复</a><a href="#s10">10 实施与验证</a></nav>
 <main>
-<section id="s1"><div class="rail"><span class="num">01</span><span class="tag">当前决策<br />DECISION</span></div><div class="body"><h2 class="sec">一个 Docusaurus 站点，Git 内容发布，Catalog 独立取数</h2>
-<p>门户、博客、社区和开发者文档使用一个 Docusaurus + React + TypeScript 应用。门户与 Catalog 使用自定义 React 页面，博客由 Markdown/Git 维护，文档采用标准侧栏与正文布局。所有网站内容统一生成静态文件，封装一个 Nginx 镜像，部署到现有 Kubernetes。</p>
-<p>Catalog 模型、配方、测评与历史仍由源系统维护。官网从同源 <code>/model-catalog/</code> 入口读取数据。只读服务和 Git 历史由同一个 <code>catalog-mirror</code> 镜像交付，无需数据卷。内容更新与网站代码发布可以分开；不嵌入 <code>&lt;model-catalog&gt;</code> 或 iframe。</p>
+<section id="s1"><div class="rail"><span class="num">01</span><span class="tag">当前决策<br />DECISION</span></div><div class="body"><h2 class="sec">一个 Docusaurus 站点，官网与 Catalog 同镜像发布</h2>
+<p>门户、博客、社区和开发者文档使用一个 Docusaurus + React + TypeScript 应用。门户与 Catalog 使用自定义 React 页面，博客由 Markdown/Git 维护，文档采用标准侧栏与正文布局。官网构建生成静态文件，由服务器上的 Nginx 容器提供。</p>
+<p>Catalog 模型、配方、测评与历史由源仓库维护。官网 CI 将目录和历史文件打入官网镜像，浏览器从同源 <code>/model-catalog/</code> 读取数据。测试和生产服务器都无需挂载目录或运行额外服务。</p>
 <div class="note ok"><span class="lbl">已确认的范围</span><p>博客首期通过 Markdown/Git 发布。无需内容管理后台、数据库、素材上传服务或自建发布队列。文档内容仓库可以独立，但文档网页与门户属于同一个部署产物。</p></div>
 <p>当前仓库已本地实现首页、博客、文档试点与 Catalog 公开源接入。本图仍包含后续目标；真实内容同步与生产部署尚未实施，远程 CI 未验证。Catalog 数据边界见 <a href="../development/catalog-implementation.md">信息可靠性清单</a>。</p>
 <div class="tw"><table><thead><tr><th>职责</th><th>技术</th><th>边界</th></tr></thead>
 <tbody><tr><td>门户与社区</td><td>React + TypeScript + CSS</td><td>遵循已有视觉、组件与交互规范</td></tr>
 <tr><td>博客</td><td>Git Markdown + Docusaurus blog 插件</td><td>自定义列表，保留 I05；正文预生成</td></tr>
 <tr><td>文档</td><td>指定 Git commit + docs 插件</td><td>站内 /docs，朴素阅读布局</td></tr>
-<tr><td>Catalog</td><td>自定义 React + 独立只读源</td><td>动态数据不进入第二套编辑系统</td></tr>
+<tr><td>Catalog</td><td>自定义 React + 内置只读目录</td><td>动态数据不进入第二套编辑系统</td></tr>
 <tr><td>生产交付</td><td>静态 build/ + Nginx + Docker/Kubernetes</td><td>Node.js 仅构建时使用</td></tr></tbody>
 </table></div></div></section>
 <section id="s2"><div class="rail"><span class="num">02</span><span class="tag">输入与归属<br />OWNERSHIP</span></div><div class="body"><h2 class="sec">内容分来源维护，网站合为一个发布版本</h2><div class="tw"><table><thead><tr><th>输入</th><th>维护方式</th><th>更新如何生效</th></tr></thead>
 <tbody><tr><td>门户文案、页面配置、博客与图片</td><td>网站仓库提交</td><td>网站 PR 检查、合并、全站构建发布</td></tr>
 <tr><td>开发者文档</td><td>独立 Markdown 仓库</td><td>更新网站锁定文件中的完整 commit，重新构建全站</td></tr>
-<tr><td>Catalog 实时数据</td><td>Catalog 维护方</td><td>Docker Hub 发布只读目录镜像，服务器默认从腾讯云拉取</td></tr>
+<tr><td>Catalog 目录与历史</td><td>Catalog 维护方</td><td>官网 CI 从上游 Pages 对应提交导出，随官网镜像交付</td></tr>
 <tr><td>Catalog 无脚本基线</td><td>网站锁定数据版本及 hash</td><td>网站构建时导入；显示版本与时间</td></tr>
 <tr><td>品牌 tokens 与组件</td><td>网站代码仓库</td><td>单一来源，不因框架变化重写视觉值</td></tr></tbody>
 </table></div>
-<p>网站 release 绑定代码与博客提交、文档源 commit、构建用 Catalog 基线、依赖、配置和镜像 digest。实时 Catalog 数据版本另行追溯；首页或博客的性能结论引用固定来源版本，不随目录刷新自动改写。</p>
-<figure><div class="svg-scroll"><svg viewBox="0 0 900 370" role="img" aria-label="网站 Git 与文档仓库固定提交进入同一个 Docusaurus 构建和静态网站镜像；浏览器单独读取 Catalog 数据">
+<p>网站发布记录关联官网提交、文档源 commit、构建用 Catalog 基线、目录提交、依赖、配置和镜像 digest。首页或博客的性能结论引用固定来源版本，不随目录刷新自动改写。</p>
+<figure><div class="svg-scroll"><svg viewBox="0 0 900 370" role="img" aria-label="Docusaurus 静态网站与导出的 Catalog 文件打包成同一个 Nginx 镜像，由浏览器同源访问">
 <defs><marker id="system-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="currentColor"/></marker></defs>
 <rect class="n" x="20" y="25" width="220" height="75" rx="4"/><text class="tb" x="130" y="55" text-anchor="middle">网站 Git 提交</text><text class="ts" x="130" y="78" text-anchor="middle">代码 · 博客 · 图片 · 页面配置</text>
 <rect class="n" x="20" y="135" width="220" height="75" rx="4"/><text class="tb" x="130" y="165" text-anchor="middle">开发者 Markdown 仓库</text><text class="ts" x="130" y="188" text-anchor="middle">按锁定 commit 同步正文与图片</text>
 <rect class="n-a" x="330" y="80" width="230" height="100" rx="4"/><text class="tb" x="445" y="119" text-anchor="middle">Docusaurus 统一构建</text><text class="ts" x="445" y="146" text-anchor="middle">校验 → 静态 HTML / JS / 搜索</text>
-<rect class="n-ok" x="650" y="80" width="230" height="100" rx="4"/><text class="tb" x="765" y="119" text-anchor="middle">一个 Nginx 网站镜像</text><text class="ts" x="765" y="146" text-anchor="middle">门户 · 博客 · 文档 · Catalog UI</text>
+<rect class="n-ok" x="650" y="80" width="230" height="100" rx="4"/><text class="tb" x="765" y="119" text-anchor="middle">一个 Nginx 网站镜像</text><text class="ts" x="765" y="146" text-anchor="middle">门户 · 博客 · 文档 · 模型目录</text>
 <path class="e-hot" d="M240 62H280V110H330M240 172H280V150H330M560 130H650" marker-end="url(#system-arrow)"/>
-<rect class="n" x="330" y="265" width="230" height="75" rx="4"/><text class="tb" x="445" y="295" text-anchor="middle">Catalog 公开只读源</text><text class="ts" x="445" y="318" text-anchor="middle">独立数据版本 · 模型 / 配方 / 报告</text>
-<rect class="n-a" x="650" y="265" width="230" height="75" rx="4"/><text class="tb" x="765" y="295" text-anchor="middle">访客浏览器</text><text class="ts" x="765" y="318" text-anchor="middle">加载静态页面后读取当前数据</text>
-<path class="e-ok" d="M765 180V265M650 302H560" marker-end="url(#system-arrow)"/>
-</svg></div><figcaption>图 1 · 文档内容独立维护，网站统一部署。Catalog 的公开基线参与网站构建，实时数据由浏览器单独读取。</figcaption></figure>
+<rect class="n" x="330" y="265" width="230" height="75" rx="4"/><text class="tb" x="445" y="295" text-anchor="middle">Catalog 静态文件</text><text class="ts" x="445" y="318" text-anchor="middle">索引 · 历史配方 · 报告</text>
+<rect class="n-a" x="650" y="265" width="230" height="75" rx="4"/><text class="tb" x="765" y="295" text-anchor="middle">访客浏览器</text><text class="ts" x="765" y="318" text-anchor="middle">从同源路径读取目录与历史</text>
+<path class="e-ok" d="M560 302H605V155H650" marker-end="url(#system-arrow)"/><path class="e-ok" d="M765 180V265" marker-end="url(#system-arrow)"/>
+</svg></div><figcaption>图 1 · 网站内容与目录数据分开维护。仅更新目录时，复用已验收的网站基础镜像，重新打包目录文件。</figcaption></figure>
 </div></section>
 <section id="s3"><div class="rail"><span class="num">03</span><span class="tag">页面与内容<br />RENDERING</span></div><div class="body"><h2 class="sec">门户定制外观，文档保留标准阅读结构</h2><div class="tw"><table><thead><tr><th>路径</th><th>生成方式</th><th>无脚本表现</th></tr></thead>
 <tbody><tr><td>/、/architecture、/community</td><td>自定义 React 页面静态生成</td><td>正文、导航与图示可读</td></tr>
@@ -139,14 +139,14 @@ td{overflow-wrap:anywhere;min-width:115px}
 <tr><td>首批真实文档到位</td><td>移除准备页路由注册，由 docs 插件接管，避免路由冲突</td></tr>
 <tr><td>源 commit 更新</td><td>统一构建门户、博客和文档；正文、资源与搜索索引同版</td></tr>
 <tr><td>文档校验或构建失败</td><td>整个候选停止发布，线上旧网站保持可用</td></tr>
-<tr><td>网站回滚</td><td>同时恢复博客和文档，保留各来源 commit 以便追溯</td></tr></tbody>
+<tr><td>网站回滚</td><td>同时恢复博客、文档和目录，保留各来源 commit 以便追溯</td></tr></tbody>
 </table></div>
 <p>只在内容需要时启用多版本、多语言，首期没有空版本目录。快速开始与生产部署链接只在真实页面存在时显示。</p>
 </div></section>
 <section id="s6"><div class="rail"><span class="num">06</span><span class="tag">模型目录<br />CATALOG</span></div><div class="body"><h2 class="sec">自定义 React 保留功能，参数路由适配静态部署</h2>
 <p>按源系统建立功能映射，覆盖模型/配方视图、搜索、家族/引擎/标签/硬件多选/拓扑筛选、排序、卡片与表格、模型和配方详情、历史、配置复制、测试条件与报告。数据协议和复用许可在实现时核验，不能把几张模型卡片当作集成完成。</p>
 <p>默认 <code>view=models</code>、<code>layout=cards</code>、<code>sort=improvement-desc</code>，q 包含配方、模型、镜像与硬件。新稿未展示的模型视图、拓扑、历史及详情等作为工程功能补充。排序引用源报告记录的最佳负载增幅，保留测量版本与条件；无值置后，不补零，不表示统一吞吐或跨模型同条件排名。统计卡不发布全目录中位或最高提升宣传。</p>
-<p>浏览器先读取公开索引，配方按不可变 commit 下载并校验摘要，报告按目录 commit 解析 JSON。列表链接携带 <code>dataVersion</code>；当前公开源没有任意历史快照接口，只支持基线、当前与会话缓存版本，固定版本不可用明确报错。后续自有服务上线时再切换适配器配置。</p>
+<p>浏览器先读取公开索引，配方按不可变 commit 下载并校验摘要，按目录 commit 读取 HTML 报告并在隔离框架内展示。列表链接携带 <code>dataVersion</code>；当前公开源没有任意历史快照接口，只支持基线、当前与会话缓存版本，固定版本不可用明确报错。</p>
 <div class="tw"><table><thead><tr><th>入口</th><th>参数与行为</th></tr></thead>
 <tbody><tr><td>/models/detail</td><td>modelId 必填；dataVersion 可选；固定页面支持构建后新增模型</td></tr>
 <tr><td>/models/recipe</td><td>modelId、recipeId 必填；version、dataVersion 可选；校验配方归属</td></tr>
@@ -155,14 +155,14 @@ td{overflow-wrap:anywhere;min-width:115px}
 <tr><td>无脚本目录</td><td>可读构建基线，显示版本和时间；实时详情提示脚本要求</td></tr></tbody>
 </table></div>
 <div class="note warn"><span class="lbl">静态部署的明确边界</span><p>首期不承诺动态模型逐条搜索收录、独立分享预览图、按查询参数返回 HTTP 404 或实时无脚本详情。详情入口预生成 noindex；未知网站路径、未知博客和文档仍返回真正 HTTP 404。</p></div>
-<p>Catalog 数据更新不触发博客发布。基线更新需要网站构建；构建基线未更新不阻止客户端访问新数据。网站回滚前须确认旧界面与当前数据协议仍兼容。</p>
+<p>目录更新时保留原有博客和构建基线。更新后的镜像通过检查并部署后，启用 JavaScript 的浏览器即可读取新数据。变更无脚本基线仍需重新构建网站。</p>
 </div></section>
 <section id="s7"><div class="rail"><span class="num">07</span><span class="tag">发布流程<br />RELEASE</span></div><div class="body"><h2 class="sec">合并后验证实际提交，部署同一个候选镜像</h2>
 <p>使用现有 CI 与部署环境记录检查、预览、镜像和上线状态，不自建数据库发布状态机。作者可以自行核对内容，不额外增加第二人审批；实际权限仍遵循仓库和环境保护规则。</p>
 <ol>
 <li>分支修改 → PR 内容校验与代码检查 → 全站预览。预览对应明确 SHA，不因源分支移动而无声改变。</li>
-<li>合并后针对实际提交重新检查，锁定文档 commit、Catalog 基线、依赖和配置，构建正式候选。</li>
-<li>验证候选页面与资源，记录 digest；部署时复用同一镜像，不重新拉取内容或安装依赖。</li>
+<li>合并后针对实际提交重新检查，锁定文档 commit、Catalog 基线、依赖和配置，构建官网基础镜像，打入对应版本的 Catalog 文件。</li>
+<li>验证候选页面、资源、目录和历史请求，记录官网与目录提交及镜像 digest。部署时复用同一镜像。</li>
 <li>每环境串行发布，切换前确认候选仍是选定提交，较旧任务不能覆盖已经上线的新版本。</li>
 <li>就绪检查后切换入口，核验公开路由、版本和资源；成功才记已上线，失败保留或恢复旧网站。</li>
 </ol>
@@ -170,22 +170,22 @@ td{overflow-wrap:anywhere;min-width:115px}
 <div class="tw"><table><thead><tr><th>内部发布清单</th><th>目的</th></tr></thead>
 <tbody><tr><td>网站完整 Git SHA</td><td>绑定代码、博客、配置和文档锁定文件</td></tr>
 <tr><td>文档仓库 / commit / 路径</td><td>追溯外部内容输入；无真实文档时为空</td></tr>
-<tr><td>Catalog 基线版本 / hash / 契约版本</td><td>保证构建基线可重现，独立于实时版本</td></tr>
+<tr><td>Catalog 基线版本 / hash / 契约版本</td><td>保证构建基线可重现，另用目录清单追溯镜像中的目录提交</td></tr>
 <tr><td>锁文件 / 配置 / 产物摘要</td><td>防止候选输入无声变化</td></tr>
 <tr><td>镜像 digest 与 CI/部署记录</td><td>证明验证和上线的是同一产物</td></tr></tbody>
 </table></div></div></section>
 <section id="s8"><div class="rail"><span class="num">08</span><span class="tag">生产部署<br />DEPLOYMENT</span></div><div class="body"><h2 class="sec">生产仅运行静态网站，复用已有基础设施</h2><div class="tw"><table><thead><tr><th>组成</th><th>职责</th><th>待核验</th></tr></thead>
-<tbody><tr><td>Nginx 网站镜像</td><td>提供 Docusaurus build/，非 root，无数据库密钥</td><td>实际生成文件布局、直达路由、404、缓存</td></tr>
-<tr><td>Ingress 与 TLS</td><td>统一站点入口，转发同源 /model-catalog/ 到 127.0.0.1:18081</td><td>正式域名、路由、集群配置</td></tr>
-<tr><td>CI 与受控预览</td><td>GitHub Actions 文档试点检查已配置；全站流水线后续扩展</td><td>远程运行、仓库权限、预览保护</td></tr>
-<tr><td>Catalog 数据托管</td><td>catalog-mirror 单镜像只读接口</td><td>数据协议、同步方式、维护方和 CORS</td></tr>
+<tbody><tr><td>Nginx 网站镜像</td><td>提供 Docusaurus build/ 和内置目录，非 root，无数据库密钥</td><td>官网与目录版本、直达路由、404、缓存</td></tr>
+<tr><td>宿主机 Nginx 与 TLS</td><td>官网与 /model-catalog/ 统一转发至 https://127.0.0.1:18443</td><td>正式域名、证书、路由与容器 8443 端口</td></tr>
+<tr><td>CI 与候选验收</td><td>GitHub Actions 检查测试 HTTP 与生产 HTTPS 镜像</td><td>提交与镜像版本、仓库权限</td></tr>
+<tr><td>Catalog 更新</td><td>由 main 定时检查两个环境，按需重新打包</td><td>目录清单、索引摘要、历史文件与报告</td></tr>
 <tr><td>私有镜像与产物归档</td><td>发布追溯和恢复</td><td>现有镜像仓库、保留策略</td></tr></tbody>
 </table></div>
 <p>首期不新增 PostgreSQL、Redis、对象存储上传服务或常驻发布消费者。图片随 Git 和构建交付；后续存在真实大文件需求时再接独立存储，不能预设某种存储协议。</p>
 <p>生产 Nginx 按实际输出查找静态页面，未命中返回 404；不配置全站首页回退。Node.js 仅用于构建，版本与 CI、Docker 构建阶段一致。国内外访问均不依赖海外字体、图片、脚本或实时 GitHub 请求。</p>
 </div></section>
 <section id="s9"><div class="rail"><span class="num">09</span><span class="tag">撤回与恢复<br />RECOVERY</span></div><div class="body"><h2 class="sec">网站整体回滚，撤回同时处理内容资源</h2>
-<p>网站回滚恢复同一个历史镜像中的门户、博客和文档；Catalog 实时数据不随网站回滚。回滚前验证旧界面对当前数据契约的兼容性，并阻止已经撤回的文章或声明重新出现。没有旧版本的首次发布失败保持未上线。</p>
+<p>从成功发布记录选择双 SHA 标签或镜像摘要，可同时恢复门户、博客、文档与目录。单 SHA 标签只固定官网代码，目录仍可更新。回滚时核对两个版本，防止已撤回的文章或声明重新出现。没有旧版本的首次发布失败保持未上线。</p>
 <p>撤回通过 Git 变更和全站重建完成，清理原文、摘要、推荐、相关文章、搜索与 RSS。Docusaurus 的内容也可能存在于客户端 JS 中，因此不能只删除 HTML。保留旧代码块供旧页面使用时，必须识别并移除带撤回正文或素材的资源。</p>
 <div class="tw"><table><thead><tr><th>资源</th><th>规则</th></tr></thead>
 <tbody><tr><td>HTML 与内容数据</td><td>可重新验证缓存，撤回时清理代理缓存</td></tr>
@@ -208,7 +208,7 @@ td{overflow-wrap:anywhere;min-width:115px}
 <tr><td>静态基础</td><td>文章/文档无脚本可读，未知静态路由真实 404</td></tr>
 <tr><td>Catalog 动态能力</td><td>构建后新增记录可直达，版本固定、失败与乱序正确反馈</td></tr>
 <tr><td>统一主题</td><td>首访系统偏好与太阳／月亮切换由 Docusaurus 统一管理；首帧正确，跨页与切换不丢查询/输入/阅读位置，代码和图表均适配浅深色</td></tr>
-<tr><td>统一发布</td><td>文档更新产生全站候选，回滚同步恢复博客和文档</td></tr>
+<tr><td>统一发布</td><td>文档更新产生全站候选，回滚同步恢复博客、文档与目录</td></tr>
 <tr><td>产物隔离</td><td>草稿、fixture、私有资料不进入 HTML、JS、素材或索引</td></tr>
 <tr><td>CI 证据</td><td>核验实际最终 SHA 和所有适用检查，不用本地结果代替远程 CI</td></tr></tbody>
 </table></div>

@@ -14,7 +14,7 @@
 
 ## 当前阶段
 
-已确认采用 **Docusaurus + React + TypeScript 统一全站**，博客首期使用 **Markdown/Git 发布**。门户、博客和开发者文档构建为一个静态站点；Model Catalog 使用自定义 React 界面读取独立数据源。当前已建立 Docusaurus 应用、依赖锁文件和 CI 配置，实现首页、博客列表与阅读页、文档栏目及太阳／月亮主题切换。站内 Catalog 从官网的 `/model-catalog/` 接口读取数据；博客与文档在本仓库正式目录维护，独立文档仓库同步尚未接入。正式镜像使用官网域名 `modelsphere.tech` 构建；以线上 `/version.json` 确认实际版本。
+已确认采用 **Docusaurus + React + TypeScript 统一全站**，博客首期使用 **Markdown/Git 发布**。门户、博客和开发者文档构建为一个静态站点；Model Catalog 使用自定义 React 界面读取镜像内置的目录数据。当前已建立 Docusaurus 应用、依赖锁文件和 CI 配置，实现首页、博客列表与阅读页、文档栏目及太阳／月亮主题切换。站内 Catalog 从官网的 `/model-catalog/` 接口读取数据；博客与文档在本仓库正式目录维护，独立文档仓库同步尚未接入。正式镜像使用官网域名 `modelsphere.tech` 构建。通过 `/version.json` 和 `/model-catalog/manifest.json` 确认官网与目录的实际版本。
 
 首页实现八个区块：`hero`、`comparison`、`benchmarks`、`fault-tolerance`、`qos-scaling`、`dynamic-scaling`、`autotune-evolution`、`get-started`；`benchmarks` 保留锚点，作为核心特性首项展示 Day-0 部署与 Console 模型广场截图。完整架构与机制图、说明文字和真实链接均在初始 HTML 中静态输出；首页标题按 D13 整体翻起渐显，引导语与简介从左滑入渐显，架构拓扑正文按 D14 从上向下揭示。屏外能力卡与各机制直接子块分别在自身起点进入 85% 触发线时入场；并排时左右聚合，堆叠时逐卡上移渐显。首屏按钮、技术标签、拓扑标题及其上方三张卡静态可用；架构数据与布局保持稳定，减少动效、无脚本及历史恢复显示最终态。机制说明链接到已核对的项目资料及固定提交，示意曲线明确标注为机制示意。原设计稿实测表格已由用户提供的 Console 模型广场截图替换；截图完整展示模型、部署变体与调优收益标签，窄屏可横向滚动。模型入口进入站内 `/models`，目录读取官网托管的 Catalog 数据；正式 `/docs` 读取 `content/docs/`，当前发布 Console 使用文档。
 
@@ -32,7 +32,7 @@
 | 搜索 | Header 本地全文搜索覆盖已发布站内文档和博客；博客列表保留独立字段筛选 |
 | 部署 | main 发布 HTTPS 正式镜像，develop 发布 HTTP 测试镜像，两者推送到 Docker Hub 的 `4pdosc/modelsphere-website` |
 | 内容存储 | Git 管理正文、元数据与图片；首期不引入 CMS、数据库、素材上传服务或自建任务队列 |
-| 数据更新 | `develop` 复用 Catalog Pages 构建，在已验证的官网镜像上增加静态目录层。博客、门户和文档同版发布与回滚 |
+| 数据更新 | 测试与生产分别复用已验收的官网基础镜像，打入 Catalog 静态文件。目录更新时只重新打包镜像 |
 | 资源依赖 | 字体、图片、脚本和搜索本地托管。Catalog 索引、历史配方与报告从官网域名读取 |
 
 博客由作者或维护者编辑文件、核对预览并按仓库权限发布，不新增第二人审批要求；首期没有产品编辑后台或 `.md` 上传按钮。现有 Markdown 可连同图片加入仓库并按内容规范校验。
@@ -83,7 +83,7 @@ Catalog 需覆盖独立 [Model Catalog](https://modelsphere.tech/model-catalog/)
 
 ## 模型目录
 
-访问 `/models`，浏览模型/配方、筛选、报告、配置和历史；来源配置在 `content/catalog/source.json`，首次 HTML 与失败回退采用带来源摘要的公开快照。官网通过 `https://modelsphere.tech/model-catalog/` 读取索引和历史清单，通过该路径下的 `raw/<commit>/` 读取配方与报告。源码和贡献链接仍指向 GitHub。[测试镜像](infra/catalog/README.md)内置静态目录和历史文件。生产环境仍按[独立部署说明](infra/deploy/README.md)管理。完整信息可靠性清单与验证边界见 [模型目录实现](docs/development/catalog-implementation.md)，站内简版见 `/models/evidence`。
+访问 `/models` 浏览模型和配方、筛选、查看报告、配置和历史。来源配置在 `content/catalog/source.json`，首次 HTML 与失败回退采用带来源摘要的公开快照。[测试与生产镜像](infra/catalog/README.md)均内置索引、历史清单、配方与报告。浏览器从同源 `/model-catalog/` 读取目录，从该路径下的 `raw/<commit>/` 读取配方和报告。源码和贡献链接仍指向 GitHub。完整信息可靠性清单与验证边界见[模型目录实现](docs/development/catalog-implementation.md)，站内简版见 `/models/evidence`。
 
 ## 本地运行博客
 
@@ -98,14 +98,14 @@ Catalog 需覆盖独立 [Model Catalog](https://modelsphere.tech/model-catalog/)
 | 触发方式 | 检查通过后的结果 |
 | --- | --- |
 | PR 或其他分支更新 | 只执行检查 |
-| 更新 `develop`，或手动运行该分支的 Website checks | 发布 `:develop` 和 `:sha-<完整 develop SHA>` |
-| 更新 `main`，或手动运行该分支的 Website checks | 发布 `:production` 和 `:production-sha-<完整 main SHA>` |
+| 更新 `develop`，或手动运行该分支的 Website checks | 发布 `:develop`、`:sha-<官网 SHA>` 和 `:dev-<官网 SHA>-<目录 SHA>` |
+| 更新 `main`，或手动运行该分支的 Website checks | 发布 `:production`、`:production-sha-<官网 SHA>` 和 `:prod-<官网 SHA>-<目录 SHA>` |
 
 Actions 将镜像推送到 Docker Hub 的 `4pdosc/modelsphere-website`。请确认本仓库可以访问组织级 Actions Secrets `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，且该账号和令牌有目标仓库的推送权限。
 
-仅 `develop` 和 `main` 的非 PR 发布任务读取凭据并推送镜像。以下命令用于测试环境。格式、Lint、类型、内容、单测和两组浏览器验收全部通过后，复用已通过 Nginx 验收的 release/content 静态文件打包；推送阶段不重新构建网站。镜像支持 `linux/amd64` 和 `linux/arm64`，使用 Nginx 监听 `8080`，静态资源部署在根路径。测试候选沿用本地验收的 origin 元数据，不绑定主站域名；访问测试服务器的根路径即可。测试站和本地预览使用与正式站相同的 Catalog HTTPS 地址，需要目录服务允许跨域读取。索引加载失败时使用随站点构建的目录快照。
+仅 `develop` 和 `main` 的非 PR 发布任务读取凭据并推送镜像。官网代码变更时，格式、Lint、类型、内容、单测和两组浏览器验收全部通过后，复用已通过 Nginx 验收的 release/content 静态文件构建基础镜像。随后打入 Catalog 并验证候选镜像，发布前再次核对官网分支和上游目录版本。两个环境均支持 `linux/amd64` 和 `linux/arm64`。测试镜像通过 HTTP 监听 `8080`，沿用本地验收的 origin 元数据，不绑定主站域名。
 
-发布任务串行运行，推送前检查候选仍为当前 `develop`。可在镜像运行后访问 `/version.json` 核对提交 SHA。
+`main` 每小时第 7、22、37、52 分钟检查两个环境的目录版本，按需重新打包。也可在 Website checks 中选择目标分支并勾选 `catalog_only`。单个 SHA 的标签固定官网代码，目录仍会更新。精确回退时使用已验收的双 SHA 标签或镜像摘要。详见[目录更新与版本核对](infra/catalog/README.md)。
 
 下面以测试服务器从腾讯云手动拉取镜像为例。Docker Hub 发布后，腾讯云和公司 Harbor 的同步可能有延迟，首次部署前请确认所选仓库已有目标版本。需要认证时先用只读账号执行 `docker login modelsphere.tencentcloudcr.com`。
 
@@ -125,15 +125,15 @@ docker rm modelsphere-website-test
 docker run -d --name modelsphere-website-test --restart unless-stopped -p 8080:8080 "$IMAGE"
 ```
 
-这两组命令在同一 shell 中执行。新会话需要重新设置 `IMAGE_PREFIX` 和 `IMAGE`。如需切换镜像源，将前缀改为 `harbor.4pd.io/hardcore-tech` 或 `docker.io/4pdosc`。指定历史的 `sha-<完整提交 SHA>` 标签可部署已保留的对应版本。
+这两组命令在同一 shell 中执行。新会话需要重新设置 `IMAGE_PREFIX` 和 `IMAGE`。如需切换镜像源，将前缀改为 `harbor.4pd.io/hardcore-tech` 或 `docker.io/4pdosc`。
 
 ## 正式服务器发布
 
-`develop → main` 发布 PR 合并后，Actions 使用 `SITE_ORIGIN=https://modelsphere.tech`、`SITE_BASE_URL=/` 验收过的 release/content 产物，向同一个 Docker Hub 仓库推送 `:production` 和 `:production-sha-<完整 main SHA>`。固定标签带有环境名，测试与正式构建即使来自同一提交也能分别取回。
+`develop → main` 发布 PR 合并后，Actions 使用 `SITE_ORIGIN=https://modelsphere.tech`、`SITE_BASE_URL=/` 验收过的 release/content 产物构建 `:production-base-<官网 SHA>`。服务器部署内置目录并通过 HTTPS 检查的 `:production` 镜像。
 
-生产容器挂载服务器证书，只发布 `127.0.0.1:18443 → 8443`。运维在现有公网入口配置 HTTPS 和 HTTP 跳转，按域名转发给本机 18443。安装、定时更新、续期和回滚见[正式服务器部署](infra/deploy/README.md)。
+生产容器挂载服务器证书，无需挂载目录数据，只发布 `127.0.0.1:18443 → 8443`。运维在现有公网入口配置 HTTPS 和 HTTP 跳转，按域名转发给本机 18443。安装、定时更新、续期和回滚见[正式服务器部署](infra/deploy/README.md)。
 
-正式官网 `https://modelsphere.tech/` 使用 `main → Docker Hub → 腾讯云镜像源 → 服务器更新器` 发布，不再自动发布 GitHub Pages。Actions 中保留的 `Pages site` 检查用于正式域名构建和验收，其名称不表示网站仍由 Pages 托管。镜像发布成功后，还需在服务器核对 `/version.json` 与本次 `main` SHA，才能确认运行版本。
+正式官网 `https://modelsphere.tech/` 使用 `main → Docker Hub → 腾讯云镜像源 → 服务器更新器` 发布，不再自动发布 GitHub Pages。Actions 中保留的 `Pages site` 检查用于正式域名构建和验收，其名称不表示网站仍由 Pages 托管。镜像发布成功后，还需在服务器核对 `/version.json` 中的 `commit` 与 `/model-catalog/manifest.json` 中的 `revision`，确认两者与发布记录一致。
 
 从 Pages 切回服务器时，由运维先验证目标入口的 TLS、版本和路由，再手动调整域名的 A、AAAA 及 `www` 等实际使用的记录。停止 Pages 流水线或切换 DNS 都不会自动取消发布现有 Pages；DNS 缓存期内保留旧站，待入口切换稳定后再决定是否手动取消发布。具体步骤见[正式服务器部署](infra/deploy/README.md#从-github-pages-切回服务器)。
 

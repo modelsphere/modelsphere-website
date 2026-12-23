@@ -1,10 +1,10 @@
 # 首次部署与自动更新
 
-本页描述生产部署。测试环境使用[内置目录的 develop 镜像](../catalog/README.md)，无需单独的目录服务。
+生产服务器只拉取官网镜像。镜像内置 Model Catalog 的索引、历史配方和报告，与官网共用 HTTPS 入口。服务器无需访问 GitHub、运行单独的目录服务或挂载目录数据。测试环境和目录刷新机制见[官网镜像中的 Model Catalog](../catalog/README.md)。
 
-官网和模型目录分别发布到 Docker Hub 的 `4pdosc/modelsphere-website` 和 `4pdosc/catalog-mirror`，使用各自的 `:production` 和 `:production-sha-<完整提交 SHA>` 标签。两个仓库的 GitHub Actions 使用 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN` 推送镜像。服务器只需拉取权限。
+官网 Actions 使用组织级 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN` 推送到 Docker Hub 的 `4pdosc/modelsphere-website`。生产环境跟踪 `:production`，服务器只需拉取权限。`:production-base-<官网 SHA>` 仅供 CI 打包，不可部署。
 
-**先上线并验收[模型目录](#模型目录先于官网上线)，再切换官网。** Docker Hub 发布后，腾讯云和公司 Harbor 的同步可能有延迟。切换镜像源前，先在目标仓库核对 `:production` 对应的提交和目标版本一致，再用目录的 `/healthz`、官网的 `/version.json` 确认实际运行版本。
+Docker Hub 发布后，腾讯云和公司 Harbor 的同步可能有延迟。切换镜像源前，先核对目标镜像的官网和目录版本，部署后再[核对服务实际返回的版本](#验证官网容器)。
 
 | 拉取来源 | `IMAGE_PREFIX` | 官网正式镜像 |
 | --- | --- | --- |
@@ -39,12 +39,13 @@ sudo /usr/local/sbin/modelsphere-website-production-update \
 
 该命令只保存两个路径引用。入口 Nginx 和更新脚本均可通过 `/etc/modelsphere-website/tls-paths/fullchain.pem` 和 `privkey.pem` 读取当前证书。后续路径有变化时再执行此命令。旧安装在登记路径之前仍按原有的 `TLS_DIR` 或 Let's Encrypt 默认目录工作。登记后，手动运行和 cron 均优先使用已登记的路径。
 
-3. 在同一终端先确认官网镜像的版本标签值与目标 `main` 提交一致，再运行更新器。
+3. 在同一终端拉取镜像，依次核对官网 `main` 提交和目录 Pages 源码提交。两者都与生产发布记录一致后再运行更新器。
 
 ```sh
 IMAGE="$IMAGE_PREFIX/modelsphere-website:production"
 sudo docker pull "$IMAGE"
 sudo docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE"
+sudo docker image inspect -f '{{index .Config.Labels "io.modelsphere.catalog.revision"}}' "$IMAGE"
 ```
 
 脚本在宿主机生成仅包含本站证书链与私钥的受限快照，作为只读挂载提供给容器内的 Nginx。快照用于候选检查和回退，私钥不会写入镜像层。
@@ -63,22 +64,13 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 **迁移已有服务器时**，先暂停官网 cron，按第 1 步重新安装更新脚本，保留原有证书配置。在第 3 步手动更新并[核对版本](#验证官网容器)后，把相同的 `IMAGE_PREFIX` 写入官网 cron，移除旧的 `IMAGE` 完整地址覆盖，再恢复定时任务。手动运行时传入的环境变量不会自动写入 cron。若测试站另有更新服务，也要将其镜像地址改为所选前缀下的 `modelsphere-website:develop`。
 
-每次检查拉取 `:production` 并固定本地镜像 ID。镜像、证书和端口映射都相同时复用当前容器。更新时先在临时本机端口验证证书信任链、域名和 `/version.json`，再切到本机 18443 并复验。切换时有短暂停顿；正式端口检查失败会恢复旧容器。证书在宿主机续期后，下一次检查会加载新证书。证书与私钥不进入仓库、镜像或 GitHub Secrets。
+更新器每次拉取 `:production` 并固定本地镜像 ID。镜像、证书和端口映射都相同且健康检查通过时复用当前容器。需要更新时，先在临时本机端口验证证书信任链、域名、`/version.json`、目录清单和索引。目录检查会比对版本与索引摘要，确认索引包含模型。通过后切到本机 18443 并复验。切换时有短暂停顿，正式端口检查失败会恢复旧容器。证书在宿主机续期后，下一次检查会加载新证书。证书与私钥不进入仓库、镜像或 GitHub Secrets。
 
-## 模型目录先于官网上线
+## 迁移旧目录入口
 
-目录默认拉取 `modelsphere.tencentcloudcr.com/4pdosc/catalog-mirror:production`。同一个镜像包含只读服务、网页和 Git 历史，无需挂载数据卷。切换镜像源时，在目录部署脚本所在目录执行 `sudo env IMAGE_PREFIX=harbor.4pd.io/hardcore-tech bash install.sh`（以公司 Harbor 为例）。安装器验证成功后会将前缀写入 `/etc/cron.d/modelsphere-catalog`。手动运行目录更新器时，可用 `MIRROR_IMAGE` 临时指定完整镜像地址。
-
-目录容器只在宿主机的 `127.0.0.1:18081` 提供服务。官网更新器只管理 18443，宿主机 Nginx 配置需单独应用。
-
-**切换数据源前须手动验收。** 官网 Actions 不执行这些检查。以下命令从官网仓库根目录运行，验收脚本依赖 Bash、curl、jq 和 OpenSSL。
-
-1. 按 [Catalog 国内部署说明](https://github.com/modelsphere/model-catalog/blob/master/deploy/mirror/README.md) 在官网服务器部署 `catalog-mirror` 并安装更新器。运行 `curl -fsS http://127.0.0.1:18081/healthz`，确认 `commit` 等于镜像对应的完整 Git 提交 SHA 且没有 `problem`。索引中的 `commit` 指向最近一次变更目录数据的提交，可能早于镜像版本。
-2. 在宿主机执行 `CATALOG_PROBE_BASE=http://127.0.0.1:18081/model-catalog/ bash infra/deploy/check-catalog.sh`。通过后，将[入口配置](./modelsphere.tech.conf)的两个 `/model-catalog` 路由放入现有 HTTPS 虚拟主机，保留 `location /` 和证书。执行 `sudo nginx -t && sudo systemctl reload nginx`。此时原官网继续提供服务。
-3. 手动执行 `bash infra/deploy/check-catalog.sh`，通过公网域名验证只读状态、目录地址、历史 YAML 摘要及指定提交的 HTML 报告。检查失败时保留当前官网，修复目录后重新验收。
-4. 公网验收通过后再发布官网，先验收 `develop`，再发布 `main`。从 `/models` 打开一份配方、切换历史版本、复制 YAML 并查看性能报告。检查浏览器的数据请求都指向 `https://modelsphere.tech/model-catalog/`。GitHub 仓库和提交详情仍是外部链接。
-
-需要回滚目录时，用固定版本镜像一并恢复服务和 Git 历史，重新运行验收脚本。若要撤回入口，先把官网固定到仍使用旧数据源的版本并验收，再撤回两个新增路由。
+1. 若服务器曾挂载外部目录数据，暂停单独的目录更新任务，从官网候选和正式容器配置中移除目录挂载，避免遮住镜像内的文件。保留旧数据和配置以备回退。
+2. 按上文更新官网，先在本机 18443 上[验证官网与目录](#验证官网容器)。若曾单独转发目录请求，在宿主机 Nginx 中移除 `/model-catalog` 和 `/model-catalog/` 专用代理规则，保留证书和[官网入口](./modelsphere.tech.conf)。目录与其他页面一起通过 `location /` 转发至 `https://127.0.0.1:18443`。
+3. 执行 `sudo nginx -t && sudo systemctl reload nginx`，再[验证公网入口](#公网入口运维配置)并[验收模型目录](#验收模型目录)。通过后再停用旧目录服务。若验证失败，可恢复原入口配置。
 
 ## 验证官网容器
 
@@ -86,10 +78,11 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 ```sh
 docker port modelsphere-website-production
-curl --noproxy '*' --resolve 'modelsphere.tech:18443:127.0.0.1' https://modelsphere.tech:18443/version.json
+curl -fsS --noproxy '*' --resolve 'modelsphere.tech:18443:127.0.0.1' https://modelsphere.tech:18443/version.json
+curl -fsS --noproxy '*' --resolve 'modelsphere.tech:18443:127.0.0.1' https://modelsphere.tech:18443/model-catalog/manifest.json | jq '{revision, commit}'
 ```
 
-端口输出应只有 `8443/tcp -> 127.0.0.1:18443`，版本应与本次发布的 `main` 提交一致。
+端口输出应只有 `8443/tcp -> 127.0.0.1:18443`。`version.json` 的 `commit` 和目录 `manifest.json` 的 `revision` 应依次匹配第 3 步的两个镜像标签值。目录 `manifest.json` 中的 `commit` 是最近一次数据变更，可以早于 `revision`。
 
 ## 公网入口（运维配置）
 
@@ -101,25 +94,39 @@ curl --noproxy '*' --resolve 'modelsphere.tech:18443:127.0.0.1' https://modelsph
 
 ```sh
 curl --resolve 'modelsphere.tech:443:入口公网IP' https://modelsphere.tech/version.json
+curl -fsS --resolve 'modelsphere.tech:443:入口公网IP' https://modelsphere.tech/model-catalog/manifest.json | jq '{revision, commit}'
 curl -sSI --resolve 'modelsphere.tech:443:入口公网IP' -H 'Accept-Language: en-US' https://modelsphere.tech/docs
 ```
 
-版本应等于 `main` 的完整提交 SHA；英文入口应返回 302 至 `/en/docs?ms_auto=en`。同时检查首页、文档、博客和静态资源，未知路径应返回 HTTP 404。TLS 或版本验证未通过时，先修复目标服务器，再切换域名解析。
+官网和目录版本应与本机验证结果一致，英文入口应返回 302 至 `/en/docs?ms_auto=en`。同时检查首页、文档、博客和静态资源，未知路径应返回 HTTP 404。TLS 或版本验证未通过时，先修复目标服务器，再切换域名解析。
 
 ## 从 GitHub Pages 切回服务器
 
-1. 确认服务器更新器已安装并启用，已拉取目标 `:production` 镜像；按上文分别验证本机 18443 和目标公网 443 入口。证书应覆盖实际使用的域名，`/version.json` 应返回目标 `main` SHA。
+1. 确认服务器更新器已安装并启用，已拉取目标 `:production` 镜像；按上文分别验证本机 18443 和目标公网 443 入口。证书应覆盖实际使用的域名，`/version.json` 和 `/model-catalog/manifest.json` 应分别返回目标官网和目录版本。
 2. 验证通过后，由运维手动将 `modelsphere.tech` 的入口记录切到目标服务器。核对实际使用的 A、AAAA、CNAME 和 `www` 记录；保留或增加 IPv6、`www` 入口前，先确认目标入口的证书和转发也支持它们。不要只修改 A 记录而让原 AAAA 记录继续把部分访问导向 Pages。
-3. DNS 缓存尚未过期时，部分客户端仍会访问旧 Pages，迁移期间保留旧站。解析更新后，从正常域名访问 `/version.json` 并复验主要页面，确认各入口都进入目标服务器。
+3. DNS 缓存尚未过期时，部分客户端仍会访问旧 Pages，迁移期间保留旧站。解析更新后，从正常域名[验收模型目录](#验收模型目录)并复验 `/version.json` 和主要页面，确认各入口都进入目标服务器。
 4. 停止 Pages 发布流水线只会停止更新，修改 DNS 只会改变域名流量去向；二者都不会自动取消发布已有 Pages。待 DNS 缓存过期、服务器入口稳定后，如需下线旧 Pages，由运维在仓库 Settings → Pages 手动取消发布。
+
+## 验收模型目录
+
+域名指向目标服务器后，可在官网仓库根目录运行完整检查。此命令依赖 Bash、curl、jq 和 OpenSSL，无需在生产服务器安装额外脚本。
+
+```sh
+CATALOG_REVISION='<发布记录中的完整目录 SHA>' bash infra/deploy/check-catalog.sh
+```
+
+检查包括只读状态、目录清单和索引摘要、历史 YAML 摘要、HTML 报告的内容和安全响应头。再从 `/models` 打开一份配方、切换历史版本、复制 YAML 并查看性能报告。浏览器的数据请求应落在同源 `/model-catalog/`，仓库和提交详情仍是 GitHub 外部链接。
 
 ## 回滚官网镜像
 
-需要临时固定官网旧版时，先暂停官网 cron。将下方 `SHA` 替换为已保留的完整 `main` 提交号，再运行更新器。`IMAGE` 指定的完整地址优先于 `IMAGE_PREFIX`。修复并验收后恢复 cron。
+先暂停官网 cron。`:production-sha-<官网 SHA>` 只固定官网，目录仍可更新。精确回滚时使用已验收并保留的双 SHA 标签，或以 `modelsphere-website@sha256:<摘要>` 指定同一镜像。`IMAGE` 指定的完整地址优先于 `IMAGE_PREFIX`。
 
 ```sh
 IMAGE_PREFIX=modelsphere.tencentcloudcr.com/4pdosc
-SHA='<完整 main 提交 SHA>'
-sudo env IMAGE="$IMAGE_PREFIX/modelsphere-website:production-sha-$SHA" \
+WEB_SHA='<完整 main 提交 SHA>'
+CATALOG_SHA='<完整目录 SHA>'
+sudo env IMAGE="$IMAGE_PREFIX/modelsphere-website:prod-$WEB_SHA-$CATALOG_SHA" \
   /usr/local/sbin/modelsphere-website-production-update
 ```
+
+复查本机与公网入口的两个版本和目录功能。待 `:production` 已修复并通过验收后，再恢复 cron。

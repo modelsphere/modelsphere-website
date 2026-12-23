@@ -91,6 +91,7 @@ export default async function config(): Promise<Config> {
       ],
     ],
     plugins: [
+      mode.target === 'local' && './scripts/local-catalog.ts',
       './plugins/search/index.ts',
       './plugins/community/index.ts',
       ...(mode.source === 'none'
