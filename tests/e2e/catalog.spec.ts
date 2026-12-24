@@ -878,17 +878,23 @@ test('both card actions animate on keyboard focus and respect reduced motion', a
 }) => {
   for (const view of ['models', 'recipes']) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.goto('/models?q=mimo-v2.5&view=' + view);
-    const action = page
-      .locator('article')
-      .getByRole('link', {
-        name: view === 'models' ? '查看该模型所有配方' : '查看配方',
-        exact: true,
-      })
-      .first();
+    await page.goto(`/models?q=${m.name}&view=${view}`);
+    await expect(
+      page.locator('main[data-catalog-enhanced="true"]'),
+    ).toHaveAttribute('data-catalog-status', 'live');
+    const card = page.locator(
+      view === 'models'
+        ? `[data-model-id="${m.name}"]`
+        : `[data-recipe-id="${m.name}/${variant.id}"]`,
+    );
+    const action = card.getByRole('link', {
+      name: view === 'models' ? '查看该模型所有配方' : '查看配方',
+      exact: true,
+    });
     const arrow = action.locator('svg');
     await expect(arrow).toHaveCSS('transform', 'none');
     await action.focus();
+    await expect(action).toBeFocused();
     await expect(arrow).toHaveCSS('opacity', '1');
     await expect(arrow).not.toHaveCSS('transform', 'none');
     await page.emulateMedia({ reducedMotion: 'reduce' });
