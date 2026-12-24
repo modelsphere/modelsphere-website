@@ -49,7 +49,16 @@ sed -e 's|/etc/modelsphere-website/tls-paths/|/test-tls/|g' \
     infra/deploy/modelsphere.tech.conf >"$tls/edge-conf/site.conf"
 docker run -d --name "$edge" --network host --user 0 --cap-add NET_BIND_SERVICE \
   -v "$tls/edge-conf:/etc/nginx/conf.d:ro" -v "$tls/edge-tls:/test-tls:ro" "$image" >/dev/null
-curl --noproxy '*' --retry 10 --retry-connrefused --retry-delay 1 -sS http://127.0.0.1/ >/dev/null
+# Nginx can reset connections during startup. Check the redirect without
+# following it to the HTTPS backend, which the updater starts below.
+if ! redirect=$(curl --noproxy '*' --retry 10 --retry-all-errors --retry-delay 1 \
+  --connect-timeout 2 --max-time 5 --retry-max-time 20 -fsS -o /dev/null \
+  -w '%{http_code} %{redirect_url}' http://127.0.0.1/) ||
+  [[ $redirect != '308 https://modelsphere.tech/' ]]; then
+  printf 'Ingress probe expected 308 https://modelsphere.tech/, got %s\n' "$redirect" >&2
+  docker logs --tail 100 "$edge" >&2 || true
+  exit 1
+fi
 # A previous deployment may have been stopped to free the public ports.
 docker create --name "$live" --label tech.modelsphere.production-updater=yes \
   -p 80:8080 -p 443:8443 "$image" >/dev/null

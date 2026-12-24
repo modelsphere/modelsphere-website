@@ -95,6 +95,42 @@ test('catalog recipe clicks carry filters while copied short links open independ
   await fresh.close();
 });
 
+test('Back and Forward restore the recipe and filtered catalog after switching from English to Chinese', async ({
+  page,
+}) => {
+  await page.goto('/en' + catalog);
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-catalog-status',
+    'live',
+  );
+  await page
+    .getByRole('table')
+    .getByRole('link', { name: recipe.id, exact: true })
+    .click();
+
+  async function expectRecipe(language: 'en' | 'zh-CN') {
+    const prefix = language === 'en' ? '/en' : '';
+    await expect(page).toHaveURL(prefix + href);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(
+      page.getByRole('link', {
+        name: language === 'en' ? 'Back to Models & Tuning' : '返回模型与调优',
+        exact: true,
+      }),
+    ).toHaveAttribute('href', prefix + catalog);
+  }
+
+  await expectRecipe('en');
+  await page.getByRole('combobox', { name: 'Change language' }).click();
+  await page.getByRole('option', { name: '简体中文' }).click();
+  await expectRecipe('zh-CN');
+  await page.goBack();
+  await expectRecipe('en');
+  await page.goForward();
+  await expectRecipe('zh-CN');
+});
+
 test('explicit unavailable recipe snapshots remain in the URL and show an error', async ({
   page,
 }) => {

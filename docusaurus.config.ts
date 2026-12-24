@@ -118,6 +118,7 @@ export default async function config(): Promise<Config> {
         },
       ],
     ],
+    clientModules: ['./src/features/catalog/localeNavigation.ts'],
     headTags: [
       {
         tagName: 'script',

@@ -99,6 +99,8 @@ jobs:
       cancel-in-progress: false
     env:
       WEB_BRANCH: ${{ matrix.branch }}
+      PLANNED_HEAD: ${{ matrix.head }}
+      PREVIOUS_CATALOG: ${{ matrix.previous_catalog }}
       WEBSITE_REVISION: ${{ matrix.website }}
       CATALOG_REVISION: ${{ needs.export.outputs.catalog }}
     steps:

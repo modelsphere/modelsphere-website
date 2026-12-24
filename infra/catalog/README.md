@@ -16,6 +16,16 @@
 - 官网代码合入 `develop` 或 `main` 后，Website checks 通过原有检查，发布对应分支的基础镜像，再调用 [catalog-update.yml](../../.github/workflows/catalog-update.yml) 打包目录并验证候选镜像。
 - `main` 每小时第 7、22、37、52 分钟调度检查两个环境。若某个环境的 `linux/amd64` 和 `linux/arm64` 镜像均已匹配分支最新提交和上游最近成功的 Pages 提交，就跳过该环境。需要更新时，按摘要复用相应的干净基础镜像，避免累加目录层，也无需重新安装官网依赖、构建 Docusaurus 或运行全套浏览器测试。两个环境同时更新时共享一次目录导出。
 
+### 官网 CI 失败或仍在运行时
+
+如果分支最新提交的基础镜像尚未发布，定时任务会检查该环境当前部署标签（`:develop` 或 `:production`）的官网和目录版本。只有两个架构的版本一致且目录需要更新时，才会复用已发布官网提交对应的干净基础镜像。若首次发布尚未完成、对应基础镜像缺失或校验不通过，就跳过该环境。仓库鉴权或网络错误会让任务失败。
+
+例如，`develop` 最新提交 B 的 CI 失败，测试镜像仍在使用提交 A。新目录发布后，定时任务用 `:develop-base-A` 重新打包并验证，更新 `:sha-A` 和 `:develop`。此时 `/version.json` 仍显示 A，`/model-catalog/manifest.json` 的 `revision` 变为新目录版本。Actions 导出摘要会记录本次复用的官网提交。
+
+切换标签前会再次核对分支最新提交和上游 Pages 版本。复用已发布官网提交时，还会检查部署标签的官网和目录版本是否变化、最新提交的基础镜像是否已经发布。任一条件变化就放弃切换，避免覆盖新版本。
+
+### 手动检查
+
 手动检查单个环境时，打开 **Actions → Website checks → Run workflow**，选择 `develop` 或 `main` 并勾选 `catalog_only`。也可运行以下任一命令。
 
 ```sh
@@ -23,7 +33,7 @@ gh workflow run ci.yml --repo modelsphere/modelsphere-website --ref develop -f c
 gh workflow run ci.yml --repo modelsphere/modelsphere-website --ref main -f catalog_only=true
 ```
 
-若分支最新提交还没有对应的基础镜像，定时任务会跳过该环境。等待完整的 Website checks 通过，或手动运行该分支的 Website checks 并取消勾选 `catalog_only`。
+手动任务和分支推送都要求使用分支最新提交的基础镜像。若该镜像缺失，等待完整的 Website checks 通过，或手动运行该分支的 Website checks 并取消勾选 `catalog_only`。
 
 ## 数据来源
 
@@ -48,7 +58,15 @@ CATALOG_PROBE_BASE=http://127.0.0.1:40211/model-catalog/ \
 
 ## 本地验证
 
-在官网仓库运行 `python3 -B infra/catalog/test_export.py`。要复现真实导出，在上游指定提交的干净、完整检出中执行下列命令。Python 需要支持 tarfile 的 data 过滤器。将第一个参数换成下载得到的 `artifact.tar` 路径可验证复用 Pages 产物的路径。
+在官网仓库运行以下离线测试，检查目录导出、基础镜像选择和发布前的版本校验。
+
+```sh
+python3 -B infra/catalog/test_export.py
+bash infra/catalog/test-plan.sh
+bash infra/catalog/test-publish.sh
+```
+
+要复现真实导出，在上游指定提交的干净、完整检出中执行下列命令。Python 需要支持 tarfile 的 data 过滤器。将第一个参数换成下载得到的 `artifact.tar` 路径可验证复用 Pages 产物的路径。
 
 ```sh
 export CATALOG_REVISION=$(git rev-parse HEAD)
