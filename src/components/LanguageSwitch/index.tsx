@@ -2,7 +2,8 @@ import React from 'react';
 import * as Select from '@radix-ui/react-select';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import useIsBrowser from '@docusaurus/useIsBrowser';
-import { useHistory, useLocation } from '@docusaurus/router';
+import { useLocation } from '@docusaurus/router';
+import { navigateToLocale } from '@site/src/features/catalog/localeNavigation';
 import {
   explicitChineseHref,
   languageHref,
@@ -18,7 +19,6 @@ const languages = [
 export default function LanguageSwitch() {
   const { i18n, siteConfig } = useDocusaurusContext();
   const location = useLocation();
-  const history = useHistory();
   const browser = useIsBrowser();
   const english = i18n.currentLocale === 'en';
   const href = languageHref(
@@ -40,12 +40,7 @@ export default function LanguageSwitch() {
               locale === 'zh-CN' && !hasCookie
                 ? explicitChineseHref(href)
                 : href;
-            if (location.state) {
-              // A full reload is needed for translated bundles. Carry the current
-              // entry's navigation context into the target locale before reloading.
-              history.push(target, location.state);
-              window.location.reload();
-            } else window.location.assign(target);
+            navigateToLocale(target, location.state);
           }
         }}
       >
