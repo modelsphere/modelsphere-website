@@ -31,8 +31,10 @@ with TemporaryDirectory() as tmp:
     report = "models/example/report.html"
     digest = write(f"raw/{history}/{recipe}", "version: 1\n")
     write(f"raw/{history}/{report}", "<html>older report</html>")
-    write(f"raw/{commit}/{report}", "<html>current report</html>")
-    write(report, "<html>current report</html>")
+    # Exercise gzip above the raw catalog's 1 KiB threshold through the HTTPS ingress.
+    current = "<html><body>" + "<p>current report</p>" * 100 + "</body></html>"
+    write(f"raw/{commit}/{report}", current)
+    write(report, current)
     write("index.html", "<html>catalog</html>")
     variant = {"commit": history, "digest": digest, "path": recipe, "history": "models/example/gpu.history.json"}
     write(variant["history"], {"path": recipe, "revisions": [variant]})

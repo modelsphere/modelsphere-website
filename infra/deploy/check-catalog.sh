@@ -17,7 +17,7 @@ trap 'rm -rf -- "$work"' EXIT
 get() {
   # Do not follow redirects back to a different origin.
   local status
-  status=$("${probe[@]}" -D "$work/headers" -o "$work/$2" -w '%{http_code}' "$base$1")
+  status=$("${probe[@]}" "${@:3}" -D "$work/headers" -o "$work/$2" -w '%{http_code}' "$base$1")
   [[ $status == 200 ]] || { echo "Unexpected HTTP $status for $base$1" >&2; exit 1; }
 }
 
@@ -45,6 +45,15 @@ get "raw/$commit/$report" report
 grep -qi '^content-type: text/plain' "$work/headers"
 grep -qi '^x-content-type-options: nosniff' "$work/headers"
 grep -qi '<html' "$work/report"
+# Only new candidate images and the local ingress fixture require compression.
+# Scheduled refreshes can reuse an older published website base.
+if [[ -n ${CATALOG_PROBE_BASE:-} && -z ${PREVIOUS_CATALOG:-} ]] && (( $(wc -c < "$work/report") >= 1024 )); then
+  get "raw/$commit/$report" decoded --http1.0 --compressed -H 'Accept-Encoding: gzip' -H 'Via: 1.1 catalog-probe'
+  grep -Eqi '^content-encoding:[[:space:]]*gzip[[:space:]]*$' "$work/headers"
+  grep -Eqi '^vary:.*accept-encoding' "$work/headers"
+  cmp "$work/report" "$work/decoded"
+  echo "Verified gzip and decoded report bytes for $report"
+fi
 echo "Catalog $commit verified at $base (read-only, YAML $sha, report $report)"
 
 if [[ -n ${CATALOG_REVISION:-} ]]; then
