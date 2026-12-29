@@ -173,8 +173,9 @@ export const reportUrl = (
 export async function requestText(
   url: string,
   signal?: AbortSignal,
+  timeoutMs = 15_000,
 ): Promise<string> {
-  const timeout = AbortSignal.timeout(15000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     cache: 'no-cache',

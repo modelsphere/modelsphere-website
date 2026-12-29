@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { rawUrl, requestText, type Recipe } from './data';
 
+// Reports bundle charts and scripts, so the entire HTML can take longer to download.
+const REPORT_TIMEOUT_MS = 60_000;
+
 const languageData = z.looseObject({
   initial: z.string().optional(),
   reports: z.array(z.looseObject({ lang: z.string(), markdown: z.string() })),
@@ -91,6 +94,7 @@ export async function loadReportDocument(
   const html = await requestText(
     rawUrl(commit, `models/${r.model.name}/${t.report}`),
     signal,
+    REPORT_TIMEOUT_MS,
   );
   if (!/<html[\s>]/i.test(html) || !/<body[\s>]/i.test(html))
     throw new Error('性能报告不是完整的 HTML 文档');
