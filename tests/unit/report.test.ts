@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   baseline,
+  loadCatalog,
   recipesOf,
   reportUrl,
   type Recipe,
@@ -15,7 +16,10 @@ import {
 const recipe = recipesOf(baseline).find(
   (r) => r.key === 'mimo-v2.5/sglang-tp8-h100-optimized',
 )!;
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('report language selection', () => {
   const reports = [
@@ -107,6 +111,24 @@ describe('original report loading', () => {
     expect(
       selectReportTuning(withMissing, 'not-in-model.html'),
     ).toBeUndefined();
+  });
+
+  it('allows 60s for a report while keeping the catalog timeout at 15s', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<html><body>Report</body></html>'))
+      .mockResolvedValueOnce(Response.json(baseline));
+    vi.stubGlobal('fetch', fetch);
+
+    const controller = new AbortController();
+    await loadReportDocument(recipe, baseline.commit, controller.signal);
+    expect(timeout).toHaveBeenLastCalledWith(60_000);
+    controller.abort();
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+
+    await loadCatalog();
+    expect(timeout).toHaveBeenLastCalledWith(15_000);
   });
 
   it('loads the requested comparison from the same immutable snapshot', async () => {
